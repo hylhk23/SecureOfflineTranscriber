@@ -133,28 +133,34 @@ class WhisperEngine(Engine):
             audio=audio, vad_filter=True, vad_parameters=audioproc.vad_options(settings))
         return lang, float(prob)
 
-    def transcribe(self, audio, offset, language, settings, hotwords, cancel, progress):
-        s = settings
+    def _options(self, s, language, hotwords):
+        """faster-whisper's transcribe() options from the settings."""
         beam = int(s.get("advanced.beam")) or (1 if s.get("transcription.speed") == "fast" else 5)
         temps = [0.0, 0.2, 0.4, 0.6, 0.8, 1.0] if s.get("advanced.temperature_fallback") else [0.0]
         word_ts = bool(s.get("advanced.word_timestamps"))
         hw = " ".join(hotwords).strip() or None
         vad = audioproc.vad_options(s)
         vad_off = bool(s.get("advanced.vad_off"))  # Whisper reads everything, silence included
-        kw = dict(language=self.resolve_language(language), task="transcribe", beam_size=beam,
-                  best_of=max(beam, 1), temperature=temps,
-                  compression_ratio_threshold=float(s.get("advanced.compression_ratio")),
-                  log_prob_threshold=float(s.get("advanced.log_prob")),
-                  no_speech_threshold=float(s.get("advanced.no_speech")),
-                  condition_on_previous_text=bool(s.get("advanced.carry_previous")),
-                  repetition_penalty=float(s.get("advanced.repetition_penalty")),
-                  word_timestamps=word_ts,
-                  hallucination_silence_threshold=float(s.get("advanced.skip_silence")) if word_ts else None,
-                  vad_filter=not vad_off,  # normally silence never reaches Whisper
-                  vad_parameters={"threshold": vad.threshold,
-                                  "min_silence_duration_ms": vad.min_silence_duration_ms,
-                                  "speech_pad_ms": vad.speech_pad_ms},
-                  hotwords=hw)
+        return dict(language=self.resolve_language(language), task="transcribe", beam_size=beam,
+                    best_of=max(beam, 1), temperature=temps,
+                    compression_ratio_threshold=float(s.get("advanced.compression_ratio")),
+                    log_prob_threshold=float(s.get("advanced.log_prob")),
+                    no_speech_threshold=float(s.get("advanced.no_speech")),
+                    condition_on_previous_text=bool(s.get("advanced.carry_previous")),
+                    repetition_penalty=float(s.get("advanced.repetition_penalty")),
+                    word_timestamps=word_ts,
+                    hallucination_silence_threshold=float(s.get("advanced.skip_silence")) if word_ts else None,
+                    vad_filter=not vad_off,  # normally silence never reaches Whisper
+                    vad_parameters={"threshold": vad.threshold,
+                                    "min_silence_duration_ms": vad.min_silence_duration_ms,
+                                    "speech_pad_ms": vad.speech_pad_ms},
+                    hotwords=hw)
+
+    def transcribe(self, audio, offset, language, settings, hotwords, cancel, progress):
+        s = settings
+        kw = self._options(s, language, hotwords)
+        hw = kw["hotwords"]
+        vad_off = not kw["vad_filter"]
         t0 = time.perf_counter()
         audioproc.install_windowed_vad()  # issue #1: voice detection in 30-s windows, not over the whole block
         gaps, holes = [], []
@@ -163,7 +169,7 @@ class WhisperEngine(Engine):
         else:
             from faster_whisper.vad import VadOptions
             ts = audioproc.windowed_speech_timestamps(audio, VadOptions(**kw["vad_parameters"]))  # reused by Whisper
-            holes = [a["end"] / SR for a, b in zip(ts, ts[1:]) if b["start"] - a["end"] >= 5 * SR]
+            holes = [(a["end"] / SR, b["start"] / SR) for a, b in zip(ts, ts[1:]) if b["start"] - a["end"] >= 5 * SR]
             if s.get("advanced.gap_check"):
                 gaps, gi = audioproc.gap_pieces(audio, [(t["start"], t["end"]) for t in ts],
                                                 float(s.get("advanced.gap_min_s")), 30.0)
@@ -179,10 +185,19 @@ class WhisperEngine(Engine):
                     yield from self._gap(audio, offset, gaps.pop(0), gap_kw, info.language, progress)
                 seeks.add(seg.seek)
                 seg_end = seg.end
-                for h in holes:  # faster-whisper can stretch a line's end across a stretch without speech
+                for h, _ in holes:  # faster-whisper can stretch a line's end across a stretch without speech
                     if seg.start < h < seg_end - 1.0:
                         seg_end = h
                         break
+                spans = None
+                if seg_end != seg.end:  # 2.3.2: its text runs on after the stretch; the check needs both parts
+                    spans, a = [], seg.start
+                    for h0, h1 in holes:
+                        if a < h0 < seg.end:
+                            spans.append([round(offset + a, 2), round(offset + h0, 2)])
+                            a = h1
+                    if a < seg.end:
+                        spans.append([round(offset + a, 2), round(offset + seg.end, 2)])
                 text = seg.text.strip()
                 self.stats["out_tokens"] += len(seg.tokens)
                 progress(offset + seg.end)
@@ -200,8 +215,23 @@ class WhisperEngine(Engine):
                 raw = (f"[{fmt(offset + seg.start)} - {fmt(offset + seg_end)}] logprob={seg.avg_logprob:.2f} "
                        f"no_speech={seg.no_speech_prob:.2f} compression={seg.compression_ratio:.2f} "
                        f"temperature={seg.temperature} | {text}" + (f"   (hotword echo removed from: {orig_text})" if hw and echoed else ""))
-                yield {"start": offset + seg.start, "end": offset + seg_end, "text": text,
-                       "lang": info.language, "flag": flag, "raw": raw}
+                pieces = split_at_silences(getattr(seg, "words", None), spans, offset) if spans and not echoed \
+                    else None
+                if pieces:  # 2.3.2: a line whose words run on after a long silence becomes one line per part
+                    for k, (p_text, p_words) in enumerate(pieces):
+                        yield {"start": p_words[0][0], "end": p_words[-1][1], "text": p_text, "lang": info.language,
+                               "flag": flag, "words": p_words,
+                               "raw": f"[{fmt(p_words[0][0])} - {fmt(p_words[-1][1])}] logprob={seg.avg_logprob:.2f} "
+                                      f"(part {k + 1} of {len(pieces)}, split at a stretch without speech) | {p_text}"}
+                else:
+                    out = {"start": offset + seg.start, "end": offset + seg_end, "text": text,
+                           "lang": info.language, "flag": flag, "raw": raw}
+                    words = word_spans(getattr(seg, "words", None), offset)
+                    if words:
+                        out["words"] = words  # finer times for the transcript check (2.3.2)
+                    elif spans:
+                        out["spans"] = spans
+                    yield out
                 if cancel.is_set():
                     break
             while gaps and not cancel.is_set():
@@ -246,6 +276,95 @@ class WhisperEngine(Engine):
                    f"no_speech={seg.no_speech_prob:.2f} compression={seg.compression_ratio:.2f} | {text}")
             yield {"start": start, "end": end, "text": text, "lang": lang, "flag": "", "raw": raw}
         self._gap_done(b, e, kept)
+
+    def recheck(self, clip, offset, language, settings, hotwords):
+        """Transcript check (2.3.2): listen to the audio of one gap (with 1 s on each side) and return the text heard
+        there as segments, keeping only text the model is sure of (the rules of "Check stretches without speech").
+        Voice detection is off: the gap was flagged because it is loud, so Whisper hears all of it."""
+        kw = self._options(settings, language, hotwords)
+        kw.update(vad_filter=False, condition_on_previous_text=False)
+        lang = kw["language"]
+        out, notes = [], []
+        dur = len(clip) / SR
+        segments, info = self.model.transcribe(clip, **kw)
+        for seg in segments:
+            text = seg.text.strip()
+            if not text:
+                continue
+            start = offset + min(seg.start, dur)
+            end = offset + min(seg.end, dur)  # Whisper pads a short clip to 30 s
+            if seg.no_speech_prob > 0.5:
+                why = f"probably not speech (no_speech {seg.no_speech_prob:.2f})"
+            elif seg.avg_logprob < -0.9:
+                why = f"model unsure (logprob {seg.avg_logprob:.2f})"
+            elif seg.compression_ratio > 2.4:
+                why = "repeats itself"
+            else:
+                why = keep_gap_text(text, max(seg.end - seg.start, 0.5))[1]
+            if why:
+                notes.append({"start": start, "text": text[:120], "why": why})
+                continue
+            out.append({"start": start, "end": end, "text": text, "lang": lang or info.language, "flag": "",
+                        "raw": f"[{fmt(start)} - {fmt(end)}] (gap re-check) logprob={seg.avg_logprob:.2f} "
+                               f"no_speech={seg.no_speech_prob:.2f} | {text}"})
+        return out, notes
+
+
+def word_spans(words, offset):
+    """[[start, end], ...] of a segment's words (seconds, absolute), for the transcript check."""
+    out = []
+    for w in words or []:
+        try:
+            out.append([round(offset + float(w.start), 2), round(offset + float(w.end), 2)])
+        except (AttributeError, TypeError, ValueError):
+            continue
+    return out
+
+
+def split_at_silences(words, spans, offset):
+    """A Whisper line whose words run on across stretches without speech, as one (text, word times) per part; None
+    when the words are not known (word timestamps off) or all fall in one part."""
+    words = list(words or [])
+    if len(words) < 2 or not spans or len(spans) < 2:
+        return None
+    parts = [[] for _ in spans]
+    for w in words:
+        t = offset + float(w.start)
+        k = 0
+        for i, (a, _) in enumerate(spans):
+            if t >= a - 0.25:
+                k = i
+        parts[k].append(w)
+    parts = [p for p in parts if p]
+    if len(parts) < 2:
+        return None
+    out = []
+    for p in parts:
+        text = "".join(w.word for w in p).strip()
+        if text:
+            out.append((text, [[round(offset + float(w.start), 2), round(offset + float(w.end), 2)] for w in p]))
+    return out if len(out) >= 2 else None
+
+
+def token_spans(result, offset, piece_s):
+    """[[start, end], ...] of the tokens of a sherpa-onnx result (their own times, when the model gives them)."""
+    ts = list(getattr(result, "timestamps", None) or [])
+    toks = list(getattr(result, "tokens", None) or [])
+    if not ts or len(ts) != len(toks):
+        return []
+    durs = list(getattr(result, "durations", None) or [])
+    out = []
+    for i, t in enumerate(ts):
+        if not str(toks[i]).strip():
+            continue
+        if len(durs) == len(ts) and durs[i] > 0:
+            e = t + durs[i]
+        else:
+            e = ts[i + 1] if i + 1 < len(ts) else t + 0.3
+        e = min(max(e, t + 0.05), t + 1.5, piece_s)
+        out.append([round(offset + float(t), 2), round(offset + float(e), 2)])
+    return out
+
 
 # ======================================================================== sherpa-onnx
 class SherpaEngine(Engine):
@@ -356,9 +475,36 @@ class SherpaEngine(Engine):
                     raw = f"[{fmt(start)} - {fmt(end)}] (stretch without detected speech) {tags}{text}"
                 if not text:
                     continue
-                yield {"start": start, "end": end, "text": text, "lang": lang, "flag": "", "raw": raw}
+                out = {"start": start, "end": end, "text": text, "lang": lang, "flag": "", "raw": raw}
+                words = token_spans(r, start, dur)
+                if words:
+                    out["words"] = words  # the model's own token times: finer for the transcript check (2.3.2)
+                yield out
         finally:
             self.stats["recog_s"] += time.perf_counter() - t0
+
+    def recheck(self, clip, offset, language, settings, hotwords):
+        """Transcript check (2.3.2): the text of one gap's audio, if it passes the rules of "Check stretches without
+        speech" (not too short, not too fast, no repeats, not a word or two over music or noise)."""
+        self._build(language or "auto")
+        r = self._decode(clip)
+        text = (r.text or "").strip()
+        dur = len(clip) / SR
+        if not text:
+            return [], []
+        ok, why = keep_gap_text(text, dur, getattr(r, "event", ""))
+        if why:
+            return [], [{"start": offset, "text": text[:120], "why": why}]
+        lang = language or ""
+        if self.kind == "sensevoice":
+            lang = getattr(r, "lang", "").strip("<|>") or lang
+        seg = {"start": offset, "end": offset + dur, "text": text, "lang": lang, "flag": "",
+               "raw": f"[{fmt(offset)} - {fmt(offset + dur)}] (gap re-check) {text}"}
+        words = token_spans(r, offset, dur)
+        if words:
+            seg["words"] = words
+            seg["start"], seg["end"] = words[0][0], words[-1][1]
+        return [seg], []
 
 
 _CJK = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\uf900-\ufaff]")

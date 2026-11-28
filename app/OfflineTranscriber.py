@@ -90,6 +90,8 @@ def main():
         h.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
         logging.getLogger().addHandler(h)
     log.info("%s %s starting (Python %s, %s)", APP_NAME, VERSION, sys.version.split()[0], sys.executable)
+    from sot import licensing
+    licensing.log_status(log)  # licence number only; never the name, e-mail or file name
 
     app = QApplication(sys.argv[:1])
     app.setApplicationName(APP_NAME)

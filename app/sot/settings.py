@@ -99,9 +99,14 @@ DEFAULTS = {
     "advanced.normalise": True,
     "advanced.target_dbfs": -23.0,
     "advanced.max_gain_db": 35.0,
-    "advanced.stereo": "average",          # average / left / right
+    "advanced.stereo": "average",          # average / left / right / split (2.3.2: each channel is a speaker)
+    "advanced.dedupe_channels": True,      # 2.3.2: two channels with the same audio are transcribed once
     "advanced.noise_reduction": "off",     # off / light / strong (FFmpeg highpass + afftdn)
     "advanced.noise_in_player": False,     # hear the noise reduction in the player
+    # Transcript check (2.3.2): stretches of speech-level audio with no text are marked "Not transcribed"
+    "advanced.coverage_check": True,
+    "advanced.coverage_min_s": 2.5,        # shortest gap reported (s); nbtranscribe's MIN_GAP_SECONDS
+    "advanced.coverage_retry": True,       # another installed model (or the same one again) listens to each gap
     "advanced.filter_known": True,
     "advanced.filter_list": DEFAULT_FILTER_PHRASES,
     "advanced.repeat_limit": 3,
@@ -151,7 +156,8 @@ GROUPS = {
     "Voice detection": ["advanced.vad_threshold", "advanced.vad_min_silence_ms", "advanced.vad_pad_ms",
                         "advanced.max_piece_s", "advanced.gap_check", "advanced.gap_min_s", "advanced.vad_off"],
     "Audio": ["advanced.normalise", "advanced.target_dbfs", "advanced.max_gain_db", "advanced.stereo",
-              "advanced.noise_reduction", "advanced.noise_in_player"],
+              "advanced.dedupe_channels", "advanced.noise_reduction", "advanced.noise_in_player"],
+    "Transcript check": ["advanced.coverage_check", "advanced.coverage_min_s", "advanced.coverage_retry"],
     "Invented-text filter": ["advanced.filter_known", "advanced.filter_list", "advanced.repeat_limit"],
     "Performance": ["advanced.compute_type", "advanced.keep_loaded", "advanced.priority"],
     "Network": ["advanced.offline", "advanced.proxy"],

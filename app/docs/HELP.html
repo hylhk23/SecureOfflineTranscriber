@@ -34,13 +34,14 @@ td.v { white-space:nowrap; }
 </style>
 </head>
 <body>
-<header><div><h1>Secure Offline Transcriber 2.4.0</h1>
+<header><div><h1>Secure Offline Transcriber 2.4.1</h1>
 <p class="sub">Time-stamped transcripts of recorded audio and video, made entirely on this PC. English, French, Cantonese and Mandarin. Optional AI summary and speaker identification, also done on this PC.</p></div></header>
 <nav>
 <b>Using the program</b>
 <a href="#start">Getting started</a><a href="#transcribe">Transcribe</a><a href="#resume">Stop and resume</a><a href="#proofread">Proofread</a>
+<a href="#check">Transcript check</a><a href="#channels">Channels and speakers</a>
 <a href="#names">Names from documents</a><a href="#spelling">English spelling</a><a href="#noise">Noisy recordings</a><a href="#save">Save and export</a><a href="#summary">AI summary</a><a href="#speakers">Speakers</a><a href="#models">Models</a>
-<a href="#privacy">Privacy</a><a href="#choose">Which settings to change</a>
+<a href="#privacy">Privacy</a><a href="#licence">Licence</a><a href="#choose">Which settings to change</a>
 <b>Reference</b>
 <a href="#menu-file">File menu</a><a href="#menu-edit">Edit menu</a><a href="#menu-transcribe">Transcribe menu</a><a href="#menu-options">Options menu</a><a href="#menu-help">Help menu</a>
 <a href="#opt-general">Options: General</a><a href="#opt-transcription">Transcription</a><a href="#opt-vocabulary">Vocabulary</a><a href="#opt-output">Output</a><a href="#opt-advanced">Advanced</a><a href="#opt-summary">AI Summary</a><a href="#opt-speakers">Speakers</a>
@@ -111,9 +112,10 @@ a few seconds so the text does not jump away from you.</li>
 <li><kbd>F9</kbd> plays or pauses at any time, even while you type in the text (<kbd>Space</kbd> also works when the cursor is not in the text).</li>
 <li><kbd>F6</kbd> <strong>replays the current sentence</strong>. Pressed again within the first second of a sentence, it goes back one more.
 When the audio is paused, it plays the sentence where your text cursor is.</li>
-<li><kbd>F8</kbd> / <kbd>F7</kbd> jump to the <strong>next / previous unsure line</strong>: lines Whisper was not sure about are tinted amber.
-The sentence is selected (so you can type over it) and played. SenseVoiceSmall, Parakeet and Moonshine do not report how sure they
-are, so their transcripts have no amber lines.</li>
+<li><kbd>F8</kbd> / <kbd>F7</kbd> jump to the <strong>next / previous unsure line or gap</strong>: lines Whisper was not sure about are tinted amber,
+and stretches the <a href="#check">transcript check</a> found without text are blue <em>Not transcribed</em> lines.
+The line is selected (so you can type over it) and played. SenseVoiceSmall, Parakeet and Moonshine do not report how sure they
+are, so their transcripts have no amber lines; the transcript check works with every model.</li>
 <li><strong>Click a time</strong> to play from that paragraph, or <kbd>Ctrl</kbd>+click any word to play its sentence.</li>
 <li><strong>Playback speed</strong> (the 1× list next to the player, or <em>Transcribe &gt; Playback Speed</em>): 0.5×–1.5× with natural pitch.
 0.75× helps with fast speakers.</li>
@@ -121,6 +123,69 @@ are, so their transcripts have no amber lines.</li>
 </ul>
 <p>Correct words directly in the Transcript tab. For a word that is wrong everywhere, use <em>Edit &gt; Replace</em> (<kbd>Ctrl+H</kbd>), or
 select it and choose <em>Edit &gt; Add Selection to Vocabulary</em> so it is fixed in future files too.</p>
+
+<h2 id="check">Transcript check: Not transcribed lines</h2>
+<p>A speech model can skip a sentence and carry on: the text before and after still reads well, so nothing shows that something
+is missing. After each job the program compares two things that should agree: how loud the recording is (every tenth of a second)
+and where the transcript has text. Where the recording is loud enough to be speech for 2.5 seconds or more but there is no text,
+the transcript shows a blue line:</p>
+<p><code>[00:12:31] Not transcribed: 5.0 s of speech – listen</code></p>
+<ul>
+<li>Click <em>listen</em> (or the time) to hear it, or press <kbd>F8</kbd> / <kbd>F7</kbd> to go from gap to gap.</li>
+<li>If people talk there, <strong>type what you hear in place of the line</strong>: select its text and type. It becomes a normal
+paragraph at that time.</li>
+<li>If it is a door, laughter, music or a cough, leave the line or delete it.</li>
+</ul>
+<p><strong>Another model listens to each gap</strong> (<a href="#set-advanced.coverage_retry">Try another model on gaps</a>, on): the
+next installed model for the language in the Automatic order, or, if only one model is installed, the same model a second time on the
+gap alone. It hears the gap with one second more on each side. If it is sure of some words, they appear under the gap line:</p>
+<p><code>Parakeet-TDT-0.6B-v3 int8 heard: “we agreed to move the launch to March”   Use this text   Dismiss</code></p>
+<ul>
+<li><strong>Use this text</strong> (<em>Edit &gt; Use Suggested Text</em>, <kbd>Ctrl+Shift+U</kbd>) puts the words in the transcript in
+place of the gap line. <kbd>Ctrl+Z</kbd> undoes it. The JSON export names the model that heard them.</li>
+<li><strong>Dismiss</strong> (<em>Edit &gt; Dismiss Suggestion</em>, <kbd>Ctrl+Shift+D</kbd>) keeps the gap line without the words.</li>
+<li>The words are never added on their own: another model can be wrong too, so listen before you use them.</li>
+<li>If the other model heard nothing it is sure of, the line says <em>no model produced words here, listen</em>.</li>
+</ul>
+<p>While the other model listens, the status line says <em>Checking 3 gaps with …</em>; <kbd>Esc</kbd> stops this part only (the
+transcript is complete). Under 12 GB of memory, the first model is unloaded first.</p>
+<p><strong>The number.</strong> The statistics bar, the Raw output tab and the export header give the share of the speech-level audio
+that has text, for example <em>Speech-energy accounted for 96%</em>. It compares loudness with text, so it is a property of the
+recording as much as of the model: a noisy room lowers it, and very quiet speech may not count. Raw output lists every gap with its
+time and the level used.</p>
+<p><strong>In the files.</strong> Text with times, plain text, Markdown and Word mark each gap as
+<code>[Not transcribed: 5.0 s of speech – check the recording]</code>. Subtitles (SRT, WebVTT) and CSV leave gaps out. JSON lists
+them under <code>transcript_check</code>, with what the other model heard. The AI summary never sees the gap lines.</p>
+<p class="note">Loudness is not speech: a gap is a place to listen, not proof that the model failed. With word timestamps on
+(<a href="#set-advanced.word_timestamps">Options &gt; Advanced</a>) the check is finer, because it knows the time of every word.
+The measuring code comes from the open-source project nbtranscribe (Apache-2.0).</p>
+
+<h2 id="channels">Channels and speakers</h2>
+<p>Call recorders and many interview set-ups put each person on their own channel. Choose <em>Options &gt; Advanced &gt; Audio &gt;
+Channels &gt; Each channel is a speaker</em>: every channel is transcribed on its own and each paragraph starts with its speaker,
+<em>Speaker 1</em>, <em>Speaker 2</em> (channel 1 is the left channel; with Voice Recorder Pro's channel tag the left channel is
+named <em>Me</em>, as set in <a href="#speakers">Options &gt; Speakers</a>). The paragraphs follow the conversation in time order.
+No speaker model is used, so it only works when each person has their own channel; for one microphone in a room, use
+<a href="#speakers">Identify Speakers</a> instead.</p>
+<ul>
+<li><strong>Names</strong>: type them in the <a href="#speakers">Speakers panel</a> (or <em>Edit &gt; Rename Speaker</em>); a name
+changes everywhere in the transcript, its exports and its gap lines. Merge, Alt+1 to Alt+9 and clicking a name work as after
+Identify Speakers. These speakers have no voiceprint, so they cannot be saved to the voice library. Running Identify Speakers
+afterwards replaces them.</li>
+<li><strong>Same audio on both channels</strong>: many recorders write one microphone to both channels. Before splitting, the program
+compares a few seconds of each channel from three places in the recording; if they carry the same audio (at any level, also
+upside down) it transcribes it once, as one speaker, and says so. Turn off <a href="#set-advanced.dedupe_channels">Spot duplicate
+channels</a> to split anyway.</li>
+<li><strong>Two microphones in one room</strong> both hear everyone, so splitting cannot separate the speakers. When the channels rise
+and fall together, the status line and Raw output say so.</li>
+<li>Whisper uses word times for such a job, so a sentence after a long silence (while the other person talks) starts its own line.
+A word right at the start of such a sentence can still stay with the line before.</li>
+<li>Each channel is transcribed in turn, about five minutes at a time, so the job takes about twice as long for two channels.
+<em>Stop</em> keeps the text up to the last finished five minutes.</li>
+</ul>
+<p>With <em>Average all channels</em> (the default), a recording whose second channel is an upside-down copy of the first would
+average to silence and give an empty transcript. With <em>Spot duplicate channels</em> on, the program notices and uses one channel.</p>
+<p class="note">These features are in the Windows edition from 2.4.1. The macOS edition stays at 2.3.1 for now.</p>
 
 <h2 id="names">Names from your documents</h2>
 <p>Whisper writes names it has never heard as best it can ("Marta Quinteiro" becomes "Martha Kintero"). Hotwords tell Whisper which names to
@@ -343,7 +408,16 @@ in the package, but it connects only to a server address it is given, and the pr
 <code>data\voices.json</code>, as numbers without audio; transcripts, exports and logs never contain them, and logs never
 contain names (<a href="#speakers">details</a>).</li>
 <li><em>Options &gt; Advanced &gt; Privacy check</em> lists all of this for your PC.</li>
+<li>A licence file is checked on this PC only. The log records its licence number, never your name or e-mail address.</li>
 </ul>
+
+<h2 id="licence">Licence</h2>
+<p>Secure Offline Transcriber is free for personal use. Use by or for a business or other organization, or for any commercial purpose, needs a commercial licence for each person who uses it: buy it at <a href="https://software.4u.hk">software.4u.hk</a>. Every feature works the same with or without a licence; there are no reminders.</p>
+<ol>
+<li>You receive a licence file ending in <code>.key</code>. Copy it into the program folder, the folder with <code>run.bat</code>.</li>
+<li>Choose <em>Help &gt; Licence</em> and <em>Check Again</em>, or restart the program. <em>Help &gt; Licence</em> and <em>Help &gt; About</em> then show “Licensed to” with your name.</li>
+</ol>
+<p>Without a licence file they show “Unregistered copy – free for personal use”. If a file is not accepted, <em>Help &gt; Licence</em> lists it with the reason: use the file exactly as you received it, unedited. When you update to a new version, copy the <code>.key</code> file into the new folder together with <code>data</code> and <code>models</code>. The licence file is checked on this PC only; nothing is sent anywhere.</p>
 
 <h2 id="choose">Which settings to change: a quick guide</h2>
 <div class="table-wrap"><table>
@@ -393,6 +467,8 @@ contain names (<a href="#speakers">details</a>).</li>
 <tr><td>Rename Speaker…</td><td></td><td>Changes a speaker's name in every paragraph (the speaker of the paragraph at the cursor, or one you pick). Same as typing in the Speakers panel (<a href="#speakers">details</a>).</td></tr>
 <tr><td>Change Speaker of Paragraph…</td><td class="v"><kbd>Alt+1</kbd> … <kbd>Alt+9</kbd></td><td>Gives the paragraph at the cursor to another speaker, a new speaker, or no speaker. Also by clicking the name at the start of a paragraph, or right-clicking it.</td></tr>
 <tr><td>Merge Speakers…</td><td></td><td>Joins two speakers who are the same person: the paragraphs of one get the other's name.</td></tr>
+<tr><td>Use Suggested Text</td><td class="v"><kbd>Ctrl+Shift+U</kbd></td><td>With the cursor on a <em>Not transcribed</em> line: puts the words another model heard there in the transcript, in place of the line (<a href="#check">details</a>). Same as the <em>Use this text</em> link.</td></tr>
+<tr><td>Dismiss Suggestion</td><td class="v"><kbd>Ctrl+Shift+D</kbd></td><td>With the cursor on a <em>Not transcribed</em> line: keeps the line without the other model's words. Same as the <em>Dismiss</em> link.</td></tr>
 </table>
 
 <h2 id="menu-transcribe">Transcribe menu</h2>
@@ -407,7 +483,7 @@ contain names (<a href="#speakers">details</a>).</li>
 <tr><td>Clear Speaker Labels</td><td></td><td>Removes every speaker label and name from the open transcript; the text is kept.</td></tr>
 <tr><td>Play / Pause</td><td class="v"><kbd>F9</kbd>, <kbd>Space</kbd></td><td>Player. <kbd>F9</kbd> works everywhere; <kbd>Space</kbd> only when the cursor is not in the text. Works while a job runs.</td></tr>
 <tr><td>Replay Sentence</td><td class="v"><kbd>F6</kbd></td><td>Plays the current sentence again (the one before, if pressed at its very start).</td></tr>
-<tr><td>Previous / Next Unsure Line</td><td class="v"><kbd>F7</kbd> / <kbd>F8</kbd></td><td>Selects and plays the previous / next line Whisper was unsure about (amber).</td></tr>
+<tr><td>Previous / Next Unsure Line or Gap</td><td class="v"><kbd>F7</kbd> / <kbd>F8</kbd></td><td>Selects and plays the previous / next line Whisper was unsure about (amber) or <em>Not transcribed</em> line (blue, <a href="#check">transcript check</a>).</td></tr>
 <tr><td>Skip Back / Forward 5 s</td><td class="v"><kbd>Ctrl+Left</kbd> / <kbd>Ctrl+Right</kbd></td><td>When the cursor is not in the text.</td></tr>
 <tr><td>Playback Speed</td><td></td><td>0.5×, 0.75×, 1×, 1.25×, 1.5×; pitch stays natural. Also in the list next to the player.</td></tr>
 <tr><td>Follow Playback</td><td></td><td>Highlights the sentence being played and scrolls with it. Same as the <em>Follow</em> button.</td></tr>
@@ -438,7 +514,8 @@ contain names (<a href="#speakers">details</a>).</li>
 <tr><td>Keyboard Shortcuts</td><td class="v"><kbd>Ctrl+/</kbd></td><td>Table of keys and actions.</td></tr>
 <tr><td>Open Log Folder</td><td></td><td>The daily log files (file names and timings only), kept 7 days.</td></tr>
 <tr><td>Check for Updates</td><td></td><td>Shows the version. There is no update server: new versions are installed by replacing the program folder. No network call.</td></tr>
-<tr><td>About</td><td></td><td>Version, library versions, credits, licence, copyright and the donation link (the only link that leaves the PC, and only when you click it).</td></tr>
+<tr><td>Licence…</td><td></td><td>Who this copy is licensed to, or “Unregistered copy – free for personal use” with how to add a licence file; any file not accepted, with the reason; <em>Open Program Folder</em> and <em>Check Again</em>. See <a href="#licence">Licence</a>.</td></tr>
+<tr><td>About</td><td></td><td>Version, the donation link (the only link that leaves the PC, and only when you click it), the licence line (licensed to, or unregistered), library versions, credits, copyright and disclaimer.</td></tr>
 </table>
 
 <p class="part">Part 3 &middot; Settings reference</p>
@@ -556,9 +633,16 @@ found anyway: Raw output marks that text <code>(stretch without detected speech)
 <tr id="set-advanced.normalise"><td>Normalise volume</td><td>Tick · <strong>on</strong></td><td>Raises quiet recordings so speech sits near the target level. Loud recordings are left alone. Keep on: quiet recordings otherwise lose many words.</td></tr>
 <tr id="set-advanced.target_dbfs"><td>Target level</td><td>−40 to −10 dBFS · <strong>−23</strong></td><td>Speech level aimed for.</td></tr>
 <tr id="set-advanced.max_gain_db"><td>Largest boost</td><td>0–50 dB · <strong>35</strong></td><td>Limit of the boost, so a recording of near silence is not turned into loud hiss.</td></tr>
-<tr id="set-advanced.stereo"><td>Stereo to mono</td><td><strong>Average both channels</strong> / Left / Right</td><td>With one microphone per channel (for example an interview recorder), Left or Right transcribes one person only.</td></tr>
+<tr id="set-advanced.stereo"><td>Channels</td><td><strong>Average all channels</strong> / Left only / Right only / Each channel is a speaker</td><td>Average mixes the channels into one. Left or Right transcribes one channel only. <em>Each channel is a speaker</em> transcribes every channel on its own and labels its text Speaker 1, Speaker 2: for call recorders and interviews with one microphone per person (<a href="#channels">details</a>). About twice as long for two channels.</td></tr>
+<tr id="set-advanced.dedupe_channels"><td>Spot duplicate channels</td><td>Tick · <strong>on</strong></td><td>Before splitting, compares a few seconds of each channel; channels that carry the same audio (any level, also upside down) are transcribed once. With Average, an upside-down copy would cancel the other out, so one channel is used instead. Costs about a second.</td></tr>
 <tr id="set-advanced.noise_reduction"><td>Noise reduction</td><td><strong>Off</strong> / Light / Strong</td><td>Removes rumble and steady background noise before recognition with FFmpeg's filters (highpass + afftdn). Helps noisy recordings; can lose quiet words in clean ones. See <a href="#noise">Noisy recordings</a>.</td></tr>
 <tr id="set-advanced.noise_in_player"><td>Hear noise reduction in the player</td><td>Tick · <strong>off</strong></td><td>Plays the cleaned audio, to judge whether the filter helps before transcribing.</td></tr>
+</table></div>
+<h3>Transcript check</h3>
+<div class="table-wrap"><table><tr><th>Setting</th><th>Values · default</th><th>What it does</th></tr>
+<tr id="set-advanced.coverage_check"><td>Check the transcript against the audio</td><td>Tick · <strong>on</strong></td><td>After each job, marks stretches where the recording is loud enough to be speech but the transcript has no text as blue <em>Not transcribed</em> lines, and gives the share of speech-level audio with text (<a href="#check">details</a>). Costs a fraction of a second. Off: no gap lines and no number.</td></tr>
+<tr id="set-advanced.coverage_min_s"><td>Shortest gap to report</td><td>1–30 s · <strong>2.5 s</strong></td><td>Shorter finds shorter skipped phrases but also more coughs, laughs and door noises; longer reports only long gaps.</td></tr>
+<tr id="set-advanced.coverage_retry"><td>Try another model on gaps</td><td>Tick · <strong>on</strong></td><td>Another installed model (the next in the Automatic order for the language, or the same model a second time) listens to each gap and offers what it heard, with <em>Use this text</em> and <em>Dismiss</em>. Adds the time to load that model plus a few seconds per gap. Its words are never added on their own.</td></tr>
 </table></div>
 <h3>Invented-text filter</h3>
 <div class="table-wrap"><table><tr><th>Setting</th><th>Values</th><th>What it does and what to consider</th></tr>
@@ -649,6 +733,7 @@ voices.</p>
 <tr><td>Audio</td><td>Length of audio processed. Hover for the speech found, the language and how sure the detection was, and the volume boost.</td></tr>
 <tr><td>Tokens in / out</td><td>Units the model read (speech positions and text prompts, including hotwords) and wrote.</td></tr>
 <tr><td>Speed</td><td>Audio ÷ Time: 2× means a 1-hour file takes 30 minutes. tok/s is the model's writing speed.</td></tr>
+<tr><td>Speech-energy accounted for</td><td>The share of the speech-level audio that has text (<a href="#check">transcript check</a>). Hover for the number of gaps.</td></tr>
 </table>
 <p>Right-click the bar to copy the statistics. The Raw output tab starts with the same numbers and the settings used, and
 lists each stretch of a minute or more without text (for example <code>No text from 00:12:30 to 00:20:00 (8 min)</code>).</p>
@@ -694,6 +779,7 @@ transcripts stay in <code>Documents/SOT Transcripts</code>.</li>
 <tr><td>"Some program files are missing" at start</td><td>Unzipping was incomplete, often because antivirus blocked a file. Delete the folder, unzip again (7-Zip is the most reliable) and run <code>verify-files.bat</code>. Windows Security &gt; Protection history shows any file it blocked.</td></tr>
 <tr><td>Windows SmartScreen "Windows protected your PC"</td><td>Unblock the zip before unzipping (Properties &gt; Unblock), or choose <em>More info &gt; Run anyway</em>. The only programs in the folder are the signed python.exe / pythonw.exe and the unmodified ffmpeg.exe.</td></tr>
 <tr><td>Nothing happens on start</td><td>Run <code>run-debug.bat</code> and read the console; the log is in <code>data\logs</code>. <code>smoke-test.bat</code> checks every library.</td></tr>
+<tr><td><em>Help &gt; Licence</em> says a licence file is not accepted</td><td>It gives the reason. Use the <code>.key</code> file exactly as you received it, put it in the folder with <code>run.bat</code>, and choose <em>Check Again</em>.</td></tr>
 <tr><td>"No installed model can transcribe…"</td><td>Download a model for that language in Options &gt; Transcription, or choose another language.</td></tr>
 <tr><td>Text invented in silence</td><td>Keep the invented-text filter on, add the phrase to its list; raise the speech threshold to 0.6.</td></tr>
 <tr><td>"Only 25% of this recording … was recognised as speech" (in a queue: <em>Done · little speech found</em>)</td><td>Play the stretches Raw output lists as <em>No text from … to …</em>. If people talk there, go to Options &gt; Advanced &gt; Voice detection: lower <em>Speech threshold</em> (for example to 0.35) and keep <em>Check stretches without speech</em> ticked, or with a Whisper model tick <em>Voice detection off</em>. Turn Noise reduction off too, then use <em>Transcribe &gt; Start Again from the Beginning</em>. A recording with long silences or music can show this warning when nothing is missing.</td></tr>
@@ -727,7 +813,8 @@ transcripts stay in <code>Documents/SOT Transcripts</code>.</li>
 <tr><td><kbd>Alt+1</kbd> … <kbd>Alt+9</kbd></td><td>Give the paragraph at the cursor to speaker 1–9 of the Speakers panel</td></tr>
 <tr><td><kbd>F9</kbd> (<kbd>Space</kbd> outside the text)</td><td>Play / Pause</td></tr>
 <tr><td><kbd>F6</kbd></td><td>Replay sentence</td></tr>
-<tr><td><kbd>F7</kbd> / <kbd>F8</kbd></td><td>Previous / next unsure line</td></tr>
+<tr><td><kbd>F7</kbd> / <kbd>F8</kbd></td><td>Previous / next unsure line or gap</td></tr>
+<tr><td><kbd>Ctrl+Shift+U</kbd> / <kbd>Ctrl+Shift+D</kbd></td><td>Use / dismiss the text another model heard in a gap</td></tr>
 <tr><td><kbd>Ctrl</kbd>+click</td><td>Play the sentence under the mouse</td></tr>
 <tr><td><kbd>Ctrl+Left</kbd> / <kbd>Ctrl+Right</kbd></td><td>Skip 5 s back / forward (outside the text)</td></tr>
 <tr><td><kbd>Ctrl+,</kbd></td><td>All Settings</td></tr><tr><td><kbd>F1</kbd> / <kbd>Ctrl+/</kbd></td><td>Help / Keyboard Shortcuts</td></tr>

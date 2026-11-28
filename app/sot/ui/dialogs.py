@@ -1,5 +1,6 @@
 """Small dialogs: About, Keyboard Shortcuts, Find/Replace, Go to Time, Export, File Properties,
 report windows and the first-run guide."""
+import html
 import os
 import re
 import sys
@@ -24,7 +25,9 @@ SHORTCUTS = [
     ("Edit", "Go to Time", "Ctrl+G"),
     ("Transcribe", "Transcribe / Resume", "F5"), ("Transcribe", "Stop", "Esc"),
     ("Transcribe", "Play / Pause", "F9 (Space outside the text)"),
-    ("Transcribe", "Replay Sentence", "F6"), ("Transcribe", "Previous / Next Unsure Line", "F7 / F8"),
+    ("Edit", "Use Suggested Text (on a Not transcribed line)", "Ctrl+Shift+U"),
+    ("Edit", "Dismiss Suggestion (on a Not transcribed line)", "Ctrl+Shift+D"),
+    ("Transcribe", "Replay Sentence", "F6"), ("Transcribe", "Previous / Next Unsure Line or Gap", "F7 / F8"),
     ("Transcribe", "Skip Back / Forward 5 s", "Ctrl+Left / Ctrl+Right"),
     ("Transcribe", "Write AI Summary", "Ctrl+M"), ("Transcribe", "Identify Speakers", "Ctrl+D"),
     ("Transcript", "Give the paragraph to speaker 1-9", "Alt+1 ... Alt+9"),
@@ -39,12 +42,91 @@ def lib_versions():
     return ", ".join(lib_versions_list()[:7] + [lib_versions_list()[-1]]), flic or "LGPL-2.1"
 
 
+def licence_html(status) -> str:
+    """The About box's licence line (2.4.1): who this copy is licensed to, or that it is unregistered.
+    Names and addresses come from the licence file, so they are escaped, never taken as markup."""
+    from .. import licensing
+    if status is not None and status.registered:
+        lc = status.licence
+        return (f"<b>Licensed to {html.escape(lc.name)}</b> ({html.escape(lc.email)})<br>"
+                f"{html.escape(lc.type)} licence {html.escape(lc.id)}, issued {html.escape(lc.issued)}")
+    return (f"<b>{licensing.UNREGISTERED}.</b> Use at work needs a commercial licence: "
+            "see Help &gt; Licence.")
+
+
+class LicenceDialog(QDialog):
+    """Help > Licence (2.4.1): who this copy is licensed to, or how to add a licence file."""
+
+    def __init__(self, parent, folder=None, check=None):
+        super().__init__(parent)
+        from .. import licensing
+        self.setWindowTitle(f"{APP_NAME} licence")
+        self.folder = str(folder or licensing.folder())
+        self._check = check or (lambda: licensing.status(self.folder))
+        lay = QVBoxLayout(self)
+        self.state = QLabel()
+        self.state.setTextFormat(Qt.RichText)
+        self.state.setWordWrap(True)
+        self.state.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        lay.addWidget(self.state)
+        self.details = QLabel()
+        self.details.setTextFormat(Qt.RichText)
+        self.details.setWordWrap(True)
+        self.details.setOpenExternalLinks(True)          # the shop link opens only on click
+        self.details.setTextInteractionFlags(Qt.TextBrowserInteraction)
+        lay.addWidget(self.details)
+        where = QLabel(f"Program folder (the folder with {licensing.launcher()}):<br>"
+                       f"<code>{html.escape(self.folder)}</code>")
+        where.setTextFormat(Qt.RichText)
+        where.setWordWrap(True)
+        where.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        lay.addWidget(where)
+        row = QHBoxLayout()
+        self.open_btn = QPushButton("&Open Program Folder")
+        self.open_btn.clicked.connect(self._open_folder)
+        self.check_btn = QPushButton("&Check Again")
+        self.check_btn.clicked.connect(self.refresh)
+        row.addWidget(self.open_btn)
+        row.addWidget(self.check_btn)
+        row.addStretch(1)
+        lay.addLayout(row)
+        bb = QDialogButtonBox(QDialogButtonBox.Close)
+        bb.rejected.connect(self.accept)
+        lay.addWidget(bb)
+        self.setMinimumWidth(480)
+        self.status = None
+        self.refresh()
+
+    def _open_folder(self):
+        from .. import system
+        system.open_folder(self.folder)
+
+    def refresh(self):
+        """Read the program folder again (Check Again needs no restart)."""
+        st = self._check()
+        self.status = st
+        if st.registered:
+            lc = st.licence
+            self.state.setText(f"<h3 style='margin:0'>Licensed to {html.escape(lc.name)}</h3>")
+            rows = [("E-mail", lc.email), ("Licence", f"{lc.type} licence"), ("Licence number", lc.id),
+                    ("Issued", lc.issued), ("Licence file", os.path.basename(lc.file))]
+            text = "<table>" + "".join(f"<tr><td>{k}:&nbsp;</td><td>{html.escape(v)}</td></tr>"
+                                       for k, v in rows) + "</table>"
+        else:
+            from .. import licensing
+            self.state.setText(f"<h3 style='margin:0'>{licensing.UNREGISTERED}</h3>")
+            text = (f"<p>{APP_NAME} is free for personal use. For use at work, buy a commercial licence at "
+                    f"<a href='{WEBSITE}'>{WEBSITE}</a>. You will receive a licence file ending in "
+                    "<b>.key</b>: copy it into the program folder below, then choose Check Again.</p>")
+        if st.problems:
+            text += ("<p><b>Not accepted:</b><br>" + "<br>".join(html.escape(p) for p in st.problems) + "</p>")
+        self.details.setText(text)
+
+
 class AboutDialog(QDialog):
-    def __init__(self, parent, icon_path):
+    def __init__(self, parent, icon_path, licence_status=None):
         super().__init__(parent)
         self.setWindowTitle(f"About {APP_NAME}")
-        self.setMinimumWidth(480)
-        self.setMaximumWidth(560)
         libs, ffmpeg_lic = lib_versions()
         lay = QHBoxLayout(self)
         ic = QLabel()
@@ -59,6 +141,14 @@ class AboutDialog(QDialog):
         don = QLabel(f"Support this program with a donation: <a href='{WEBSITE}'>{WEBSITE}</a>")
         don.setOpenExternalLinks(True)  # the only link that leaves the PC, and only on click
         col.addWidget(don)
+        if licence_status is None:
+            from .. import licensing
+            licence_status = licensing.status()
+        self.licence = QLabel(licence_html(licence_status))       # 2.4.1
+        self.licence.setTextFormat(Qt.RichText)
+        self.licence.setWordWrap(True)
+        self.licence.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        col.addWidget(self.licence)
         body = QLabel(
             "Offline speech-to-text for Windows and macOS: time-stamped transcripts and AI summaries from recorded "
             f"audio and video files, processed entirely on this computer.<br><br>Build {build_date()}.<br>{libs}<br><br>"
@@ -67,6 +157,9 @@ class AboutDialog(QDialog):
             "Moonshine by Useful Sensors (MIT) through sherpa-onnx (Apache-2.0) and ONNX Runtime (MIT); voice "
             "detection by Silero VAD (MIT). AI summary by llama.cpp (MIT) with Qwen or Gemma models (Apache-2.0). "
             "English spelling data from the English Speller Database by Kevin Atkinson (MIT-like licence). "
+            "Speaker identification with pyannote segmentation 3.0 (MIT) and 3D-Speaker CAM++ voice models "
+            "(Apache-2.0) through sherpa-onnx. "
+            "Transcript check measuring code from nbtranscribe (Apache-2.0). "
             f"Uses Qt for Python (LGPL-3.0), FFmpeg ({ffmpeg_lic}; the unmodified ffmpeg program), sounddevice (MIT) "
             "with PortAudio (MIT), NumPy (BSD-3), OpenCC (Apache-2.0) and python-docx (MIT). Licence texts are in "
             "THIRD-PARTY-LICENSES.txt. Not affiliated with or endorsed by OpenAI, Alibaba, Google, NVIDIA or "
@@ -84,11 +177,24 @@ class AboutDialog(QDialog):
             "use of it. Use it at your own risk.</i>")
         fine.setWordWrap(True)
         fine.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        fine.setStyleSheet("color: gray; font-size: 8.5pt")
+        fine.setStyleSheet("font-size: 8.5pt")   # the theme's text colour: fixed grey was below 4.5:1 (2.4.1 fix)
         col.addWidget(fine)
         bb = QDialogButtonBox(QDialogButtonBox.Ok)
         bb.accepted.connect(self.accept)
         col.addWidget(bb)
+        self.body, self.fine = body, fine
+        self.fit()
+
+    def fit(self, width=560):
+        """Size the box so every wrapped line shows. Qt does not pass the height of word-wrapped labels in a
+        nested layout up to the dialog, so the end of the credits paragraph was cut off (seen in 2.3.1 and 2.4.0;
+        found with the 2.4.1 licence line). Same fix as Voice Recorder Pro 1.0.4's About box."""
+        self.setMinimumWidth(0)
+        self.setFixedWidth(width)
+        lay = self.layout()
+        lay.activate()
+        h = lay.heightForWidth(width) if lay.hasHeightForWidth() else lay.sizeHint().height()
+        self.setFixedHeight(h)
 
 
 class ShortcutsDialog(QDialog):

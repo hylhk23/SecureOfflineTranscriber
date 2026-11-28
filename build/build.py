@@ -301,8 +301,17 @@ def write_third_party(stage, sp):
                     texts.append(open(os.path.join(root, fn), encoding="utf-8", errors="replace").read().strip())
         out.append("\n\n".join(texts) if texts else "(licence named above; no licence file in the package)")
         out.append("")
+    out += code_licences()
     with open(os.path.join(stage, "THIRD-PARTY-LICENSES.txt"), "w", encoding="utf-8", newline="\r\n") as f:
         f.write("\n".join(out))
+
+
+def code_licences():
+    """Licences of code taken from other projects into app/sot (2.3.2: nbtranscribe's coverage.py)."""
+    text = open(os.path.join(HERE, "licenses", "nbtranscribe-LICENSE.txt"), encoding="utf-8").read().strip()
+    return ["=" * 78, "nbtranscribe 3.0.1 (app/sot/coverage.py)  -  Apache-2.0", "=" * 78,
+            "Source: https://github.com/ghthbl/nbtranscribe (src/nbtranscribe/pipeline/coverage.py). Changed by Neo "
+            "Time Consulting: only the two imports of nbtranscribe's own modules, marked in the file.", "", text, ""]
 
 
 if __name__ == "__main__":

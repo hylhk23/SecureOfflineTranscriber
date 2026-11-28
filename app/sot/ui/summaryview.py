@@ -194,9 +194,10 @@ class SummaryView(QWidget):
         if footer is not None:
             self.foot.setText(footer)
         if state in ("empty", "no_model") and not has:
-            self.browser.setHtml("<p style='color:gray'>" + html.escape(default) + "</p>" +
-                                 ("<p style='color:gray'>The summary is written by a small language model on this "
-                                  "computer after the transcript is complete. Nothing leaves the computer.</p>"))
+            # italic in the theme's text colour; fixed grey was below 4.5:1 on light and dark backgrounds (2.4.1 fix)
+            self.browser.setHtml("<p><i>" + html.escape(default) + "</i></p>" +
+                                 ("<p><i>The summary is written by a small language model on this "
+                                  "computer after the transcript is complete. Nothing leaves the computer.</i></p>"))
 
     def set_progress(self, frac):
         self.progress.setValue(int(max(0.0, min(1.0, frac)) * 1000))

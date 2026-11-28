@@ -179,9 +179,14 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=os.path.join(SRC, "dist"))
     ap.add_argument("--cache", default=os.path.join(HERE, "cache-mac"))
+    ap.add_argument("--allow-frozen", action="store_true",
+                    help="build although the macOS edition is frozen (sot.MAC_FROZEN); for tests only")
     a = ap.parse_args()
     sys.path.insert(0, APP_SRC)
-    from sot import VERSION
+    from sot import MAC_FROZEN, MAC_VERSION, VERSION
+    if MAC_FROZEN and not a.allow_frozen:
+        sys.exit(f"The macOS edition is frozen at {MAC_VERSION} (app/sot/__init__.py, MAC_FROZEN). The source is at "
+                 f"{VERSION}, which is released for Windows only. Unfreeze it first (see docs/DEVELOPER.md).")
     name = "SecureOfflineTranscriber"
     os.makedirs(a.cache, exist_ok=True)
     stage = os.path.join(a.out, "macos", name)

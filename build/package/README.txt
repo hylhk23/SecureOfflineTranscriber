@@ -1,4 +1,4 @@
-Secure Offline Transcriber 2.4.0 - portable edition for Windows 10 and 11 (64-bit)
+Secure Offline Transcriber 2.4.1 - portable edition for Windows 10 and 11 (64-bit)
 ================================================================================
 
 Offline speech-to-text: time-stamped transcripts from recorded audio and video files
@@ -6,6 +6,45 @@ Offline speech-to-text: time-stamped transcripts from recorded audio and video f
 Cantonese and Mandarin. No installation, no account, no internet needed after a model
 is downloaded. Optional AI summary of each transcript and speaker identification,
 also done on this PC.
+
+Free for personal use. Use at work needs a commercial licence (see LICENCE below).
+
+WHAT'S NEW IN 2.4.1
+-------------------
+- Transcript check: a speech model can skip a sentence and carry on, and the text before
+  and after still reads well. After each job the program compares the loudness of the
+  recording with the times of the text. Where the recording is loud enough to be speech
+  for 2.5 seconds or more but has no text, the transcript shows a blue line "Not
+  transcribed: 5.0 s of speech - listen". Click listen (or press F8 to go there) and type
+  what you hear in place of the line. Raw output and the statistics give the share of the
+  speech-level audio that has text ("speech-energy accounted for"). Loudness is not
+  speech: a door or laughter can be flagged too, so a gap is a place to listen.
+- Another model listens to each gap (Options > Advanced > Transcript check > "Try another
+  model on gaps", on): the next installed model, or the same one a second time. What it
+  heard is shown under the gap line with "Use this text" and "Dismiss" (Edit menu:
+  Ctrl+Shift+U, Ctrl+Shift+D). It is never added to the transcript on its own.
+- Each channel a speaker: Options > Advanced > Audio > Channels > "Each channel is a
+  speaker", for call recorders and interviews with one microphone per person. Every
+  channel is transcribed on its own and its paragraphs start with Speaker 1, Speaker 2
+  (with Voice Recorder Pro's channel tag, the left channel is "Me"), with no speaker model.
+  Name and merge them in the Speakers panel, as after Identify Speakers. Whisper uses word
+  times for such a job, so a sentence after a long silence starts its own line.
+- Duplicate channels: many recorders write one microphone to both channels. The program
+  now notices and transcribes that audio once. With "Average all channels", a channel that
+  is an upside-down copy of the other used to cancel it out and give an empty transcript;
+  the program now uses one channel instead.
+- F7 and F8 also go to the "Not transcribed" lines. Text and Word exports mark the gaps;
+  subtitles and CSV leave them out; JSON lists them with the check's result.
+- Licence files. The program stays free for personal use; use by or for a business or
+  other organization needs a commercial licence for each person. The licence is a small
+  file ending in .key that you copy into this folder (the folder with run.bat). Help >
+  Licence and Help > About then show who the copy is licensed to. Without one they show
+  "Unregistered copy - free for personal use". Every feature works the same either way,
+  and the file is checked on this PC only.
+- Fixed: the end of the About box's credits was cut off; grey small print, the
+  statistics bar and the hint in an empty transcript were hard to read; after Start
+  Again the Speakers panel still listed the old transcript's speakers.
+- The macOS edition stays at 2.3.1 for now.
 
 WHAT'S NEW IN 2.4.0
 -------------------
@@ -83,12 +122,19 @@ START
    or add a folder where you already keep models (for example version 2.0's
    local_whisper folders).
 
+LICENCE (USE AT WORK)
+---------------------
+Buy a commercial licence at https://software.4u.hk (one licence covers one named person).
+You receive a licence file ending in .key. Copy it into this folder (the folder with
+run.bat), then choose Help > Licence > Check Again, or restart the program. Use the file
+exactly as you received it: a changed file is not accepted, and Help > Licence says why.
+
 UPDATE
 ------
 1. Download and extract the new zip.
 2. Before deleting the old folder, copy its data folder (settings and vocabulary) and
    its models folder (downloaded models) into the new SecureOfflineTranscriber folder,
-   replacing the empty ones.
+   replacing the empty ones, and copy your licence file (.key) if you have one.
 Transcripts in Documents\SOT Transcripts are not affected.
 
 REMOVE
@@ -97,7 +143,8 @@ REMOVE
 2. If you registered it under Options > Advanced > File types, click Unregister first.
    Otherwise Windows "Open with" keeps listing the program after its folder is gone.
 3. If you created shortcuts, run create-shortcut.bat /remove.
-4. Delete the SecureOfflineTranscriber folder.
+4. Keep a copy of your licence file (.key) if you have one, then delete the
+   SecureOfflineTranscriber folder.
 Your transcripts stay in Documents\SOT Transcripts. (Only if the program folder was
 read-only were settings kept in %LOCALAPPDATA%\SecureOfflineTranscriber; delete that too.)
 
@@ -132,7 +179,9 @@ PRIVACY
 -------
 Audio, transcripts and AI summaries never leave this PC. There is no telemetry,
 analytics or update server. The network is used only when you start a model download; Options > Offline Mode
-blocks even that. Options > Advanced > Privacy check shows the details.
+blocks even that. Options > Advanced > Privacy check shows the details. A licence file
+is checked on this PC only; the log records its licence number, never your name or
+e-mail address.
 
 NEW MODELS
 ----------
@@ -149,4 +198,5 @@ internet, use Options > Transcription > Export model pack / Import model pack.
 Help: press F1 in the program, or open app\docs\HELP.html.
 Support this program with a donation: https://software.4u.hk
 
-Copyright (c) 2026 Neo Time Consulting. See LICENSE.txt.
+Copyright (c) 2026 Neo Time Consulting. Free for personal use; use at work needs a
+commercial licence. See LICENSE.txt.

@@ -1471,7 +1471,22 @@ META = {
     "advanced.normalise": ("Normalise volume", "bool", None, "Raises quiet recordings so speech is easier to hear for the model."),
     "advanced.target_dbfs": ("Target level (dBFS)", "float", (-40.0, -10.0, 1.0), ""),
     "advanced.max_gain_db": ("Largest boost (dB)", "float", (0.0, 50.0, 1.0), ""),
-    "advanced.stereo": ("Stereo to mono", "choice", [("average", "Average both channels"), ("left", "Left"), ("right", "Right")], "Pick one side when each speaker has a microphone channel."),
+    "advanced.stereo": ("Channels", "choice", [("average", "Average all channels"), ("left", "Left only"),
+                                               ("right", "Right only"), ("split", "Each channel is a speaker")],
+                        "Each channel is a speaker: for call recorders and interviews with one microphone per person. "
+                        "Every channel is transcribed on its own and its text is labelled Speaker 1, Speaker 2 …"),
+    "advanced.dedupe_channels": ("Spot duplicate channels", "bool", None,
+                                 "Before splitting, checks whether two channels carry the same audio (at any level, "
+                                 "also upside down) and transcribes it once. With Average, an upside-down copy would "
+                                 "cancel the other out, so one channel is used instead."),
+    "advanced.coverage_check": ("Check the transcript against the audio", "bool", None,
+                                "Marks stretches where the recording is loud enough to be speech but the transcript "
+                                "has no text, as 'Not transcribed' lines you can listen to (F7/F8 go to them)."),
+    "advanced.coverage_min_s": ("Shortest gap to report (s)", "float", (1.0, 30.0, 0.5),
+                                "Shorter gaps catch more but also more coughs and door noises."),
+    "advanced.coverage_retry": ("Try another model on gaps", "bool", None,
+                                "Another installed model (or the same one, a second time) listens to each gap and "
+                                "offers what it heard. Its text is never added on its own: click Use this text."),
     "advanced.noise_reduction": ("Noise reduction", "choice", [("off", "Off"), ("light", "Light"), ("strong", "Strong")],
                                  "For noisy places (cafes, conference floors). Off for clean recordings: filtering "
                                  "clean speech can lose quiet words."),
@@ -1548,6 +1563,7 @@ class AdvancedTab(QWidget):
                    "list": "textChanged"}[kind]
             getattr(w, sig).connect(lambda *_, key=k: self.bold(key))
         self.inputs["advanced.gap_check"][1].toggled.connect(self._gap_enabled)
+        self.inputs["advanced.coverage_check"][1].toggled.connect(self._coverage_enabled)
         self.load(dlg.work)
 
     def _make(self, kind, rng):
@@ -1601,11 +1617,17 @@ class AdvancedTab(QWidget):
         for k in self.inputs:
             self.put(k, s.get(k))
         self._gap_enabled(self.value("advanced.gap_check"))
+        self._coverage_enabled(self.value("advanced.coverage_check"))
         self.refresh_info()
 
     def _gap_enabled(self, on):
         self.inputs["advanced.gap_min_s"][1].setEnabled(bool(on))
         self.labels["advanced.gap_min_s"].setEnabled(bool(on))
+
+    def _coverage_enabled(self, on):
+        for k in ("advanced.coverage_min_s", "advanced.coverage_retry"):
+            self.inputs[k][1].setEnabled(bool(on))
+            self.labels[k].setEnabled(bool(on))
 
     def collect(self, s):
         for k in self.inputs:

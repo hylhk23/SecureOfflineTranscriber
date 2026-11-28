@@ -134,14 +134,18 @@ class SpeakersPanel(QWidget):
             b.setToolTip(tip)
             b.clicked.connect(sig.emit)
             row.addWidget(b)
+            if sig is self.identify_requested:
+                self.identify_btn = b
         v.addLayout(row)
         self.remember = {}
         self.combos = {}
         self.setMinimumWidth(300)
 
-    def set_rows(self, rows, library_names, min_save_s, dark):
+    def set_rows(self, rows, library_names, min_save_s, dark, from_channels=False):
         """rows: [{"id", "name", "shape", "light", "dark", "detail", "seconds", "share", "turns", "can_save",
-        "why_not", "remember"}]"""
+        "why_not", "remember"}]. from_channels (2.4.1): the speakers are the recording's channels, so the button
+        offers identification for the first time rather than again."""
+        self.identify_btn.setText("Identify by voice…" if from_channels else "Identify again")
         for r in range(self.table.rowCount()):  # old cell widgets leave at once: a replaced widget is only deleted
             for c in range(self.table.columnCount()):  # when the event loop runs, and is drawn until then
                 w = self.table.cellWidget(r, c)
@@ -211,6 +215,8 @@ def detail_text(sp):
     """'Voice library: high match' / 'Not in the voice library' / 'Left channel (microphone)'"""
     if sp.get("id") == speakers.ME:
         return "Left channel (microphone)"
+    if isinstance(sp.get("channel"), int):  # each channel a speaker (2.4.1): no voiceprint, no library check
+        return f"Channel {sp['channel'] + 1} of the recording"
     if sp.get("level"):
         return f"Voice library: {sp['level']} match ({sp.get('score', 0):.2f})"
     if sp.get("person"):

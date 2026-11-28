@@ -37,18 +37,22 @@ Command-line switches of `app\OfflineTranscriber.py`: `--debug` (log to the cons
 | `app/sot/postproc.py` | Invented-text filter, replacements, Chinese script conversion (OpenCC), English spelling, paragraphs |
 | `app/sot/spelling.py`, `app/data/spelling.json` | English spelling by region: pure converter and its word tables (made by `build/tools/make-spelling-data.py` from the English Speller Database) |
 | `app/sot/llm.py` | llama.cpp through ctypes: loading (CPU, or the Metal GPU on a Mac when the model fits), tokens, generation |
+| `app/sot/transcript_check.py`, `app/sot/coverage.py` | Transcript check (2.4.1, first built as 2.3.2): loudness every 100 ms compared with the times of the text; gap records, wording, file-field checks. `coverage.py` is nbtranscribe's module (Apache-2.0), unchanged except its two imports; keep it that way so it can be compared with upstream |
+| `app/sot/channels.py` | Each channel a speaker and duplicate channels (2.4.1, first built as 2.3.2; channel speakers carry 2.4.0's speaker ids): channel count, the residual and loudness-correlation tests, the plan of which channels to decode, slices |
+| `app/sot/licence.py`, `app/sot/ed25519.py`, `app/sot/licensing.py` | Licence files (2.4.1, first built as 2.3.3): `licence.py` and `ed25519.py` are byte-identical to Voice Recorder Pro's `vrp/` copies and the private Licence Generator's `licgen/` copies (standard library only; a change goes into all three at once, and `tests/test_licence.py` pins their SHA-256). `licensing.py` points them at this program's name and folder; only the Help menu, the About box and the start-up log use it |
 | `app/sot/summary.py`, `app/sot/summaryworker.py` | AI summary: prompts, long transcripts in parts, output clean-up; the summary process |
 | `app/sot/speakers.py` | Speaker identification (2.4.0), pure: segments to speakers by overlap, two-channel rule, block linking, voice library matching, names and talk time |
 | `app/sot/diarize.py` | Speaker identification in the worker process: sherpa-onnx `OfflineSpeakerDiarization` (pyannote segmentation 3.0 + CAM++ voice model) and one averaged voiceprint per speaker |
 | `app/sot/voicelib.py`, `app/sot/ui/speakerui.py` | The voice library file (`data/voices.json`, checked field by field, atomic writes); the Identify Speakers, Speakers panel, consent and Voice Library windows |
 | `app/sot/exporters.py` | The eight export formats |
+| `app/sot/ui/contrast.py` | Secondary text (statistics bar, AI summary footer, input hints) in a placeholder colour that keeps 4.5:1 contrast on the window and input backgrounds in light and dark themes, worked out again when the palette changes (2.4.1) |
 | `app/sot/modellist.py`, `app/models.json` | The model list: what can be downloaded, the recommended set and the Automatic order |
 | `app/sot/modelmgr.py` | Model manager: scanning, downloads with resume and SHA-256 checks, other locations, model packs |
 | `app/sot/names.py` | Names from documents: reads docx, xlsx, pdf, eml, txt, csv, html and finds names with rules |
 | `app/sot/system.py` | Environment and privacy checks, keep-awake, "Open with" registration, country or region, job journal |
 | `app/sot/ui/` | Main window, transcript editor (proofreading), player, Options dialog, names dialog, small dialogs |
 | `app/docs/HELP.html` | User help (every menu item and setting) |
-| `tests/` | Headless tests (no model needed): `test_core.py`, `test_spelling.py`, `test_mac.py`, `test_speakers.py` (its real-model tests run when `SOT_TEST_SPK` names a folder with the speaker models and the published sherpa-onnx samples) |
+| `tests/` | Headless tests (no model needed): `test_core.py`, `test_spelling.py`, `test_mac.py`, `test_speakers.py` (2.4.0; its real-model tests run when `SOT_TEST_SPK` names a folder with the speaker models and the published sherpa-onnx samples), `test_check_channels.py` (transcript check and channels; `colourmath.py` holds the contrast, colour-vision and CIEDE2000 helpers), `test_licence.py` (licence files; set `VRP_SOURCE` or `LICGEN_SOURCE` to a checkout to compare the shared modules with it) |
 | `build/` | Portable build kit and the model-list tool |
 
 ## 3. Tests
@@ -77,6 +81,8 @@ It then removes every `.exe` except `python.exe`, `pythonw.exe` and `ffmpeg.exe`
 | `--keep-qt` | Keep every Qt module (if `smoke-test.bat` ever fails after trimming) |
 | `--ffmpeg-zip FILE` | Use an FFmpeg zip you already have |
 | `--no-zip` | Build the folder only |
+
+**The macOS edition is frozen at 2.3.1** (owner's decision, 27 Nov 2026). `app/sot/__init__.py` holds `MAC_VERSION = "2.3.1"` and `MAC_FROZEN = True`, and `build_mac.py` stops while `MAC_FROZEN` is set (`--allow-frozen` is for tests only). To unfreeze: set `MAC_FROZEN = False`, bring `build/package-mac/README.txt` to the current version (a test checks it), add the nbtranscribe row of `build/package/THIRD-PARTY-HEADER.txt` to `build/package-mac/THIRD-PARTY-HEADER.txt`, have `write_third_party_mac` append `build.code_licences()`, and run the Mac checks on a real Mac (smoke test, a transcription, an AI summary).
 
 **The macOS package.** `python3 build/build_mac.py` (runs on Linux, macOS or Windows) makes `dist/SecureOfflineTranscriber-portable-macos-arm64.zip` with the same app folder and the same pinned libraries as macOS arm64 or universal2 wheels:
 

@@ -2,35 +2,65 @@
 and proofreading: the sentence being played is highlighted and followed (version 2.1.2).
 Version 2.4.0: a paragraph can start with its speaker (marker shape, name, "(?)" when unsure), drawn as a link
 "s:<speaker id>" after the time link; both are left out when the text is read back, so editing never mixes them
-into the transcript. Names come from the window (speaker_names); the label is redrawn, never typed over."""
+into the transcript. Names come from the window (speaker_names); the label is redrawn, never typed over.
+
+Version 2.4.1 (from 2.3.2): "Not transcribed" lines from the transcript check (sot.transcript_check), tinted blue,
+each with a 'listen' link and, when another model heard words in the gap, its text with 'Use this text' and
+'Dismiss' links. The user can also type what they hear into the line: it then becomes a normal paragraph. A gap
+line never carries a speaker label; the gap of a channel speaker names the speaker in its words."""
 import re
 import time
 
 from PySide6.QtCore import QPoint, Qt, Signal
-from PySide6.QtGui import (QColor, QPalette, QTextBlockFormat, QTextBlockUserData, QTextCharFormat, QTextCursor,
-                           QTextFormat)
+from PySide6.QtGui import (QColor, QFont, QPalette, QTextBlockFormat, QTextBlockUserData, QTextCharFormat,
+                           QTextCursor, QTextFormat)
 from PySide6.QtWidgets import QTextEdit
 
+from .. import transcript_check as tc
 from ..exporters import fmt_time
 
 PREFIX = re.compile(r"^\s*\[\d{1,2}:\d{2}(?::\d{2})?(?:\.\d+)?\]\s*")
+AMBER = (255, 196, 61, 70)       # lines Whisper was unsure of
+GAP_TINT = (70, 130, 230, 56)    # 2.3.2: "Not transcribed" lines (blue: stays apart from amber with colour weakness)
+LINK_LIGHT, LINK_DARK = "#0b4f9c", "#8cc4ff"  # links on the gap line (contrast checked in tests)
+LS = "\u2028"                    # line break inside a paragraph (the suggestion under a gap line)
+USE, DISMISS = "Use\u00a0this\u00a0text", "Dismiss"  # no line break inside the link
 
 
 class BlockData(QTextBlockUserData):
-    """Times of a block, plus where each sentence (segment) sits in its text while the text is unedited."""
+    """Times of a block, plus where each sentence (segment) sits in its text while the text is unedited.
+    2.4.0: spk, spk_unsure (the paragraph's speaker id and "(?)"). 2.4.1: gap (the transcript-check record of a
+    "Not transcribed" line) and source (the model whose text the user took for a gap)."""
 
-    def __init__(self, start, end, lang="", flag="", subs=None, text="", spk=None, spk_unsure=False):
+    def __init__(self, start, end, lang="", flag="", subs=None, text="", spk=None, spk_unsure=False, gap=None,
+                 source=""):
         super().__init__()
         self.start, self.end, self.lang, self.flag = start, end, lang, flag
         self.subs = subs or []
         self.text = text
         self.spk, self.spk_unsure = spk, bool(spk_unsure)
+        self.gap = gap
+        self.source = source
+
+
+def gap_bodies(gap):
+    """The texts a gap line can show (without its time): (note only, note + suggestion or None)."""
+    note = tc.note_text(gap)
+    sugg = tc.suggestion_text(dict(gap, state="open"))
+    return note, (note + LS + sugg + "  " + USE + "  " + DISMISS) if sugg else None
+
+
+def used_body(gap):
+    """The text a used suggestion puts in the transcript; its speaker (a channel speaker's gap) is drawn as the
+    paragraph's label (2.4.1), not typed into the text."""
+    return gap.get("used_text") or ""
 
 
 class TranscriptEdit(QTextEdit):
     time_clicked = Signal(float)
     speaker_clicked = Signal(object, QPoint)   # (block, global position): the window shows the speaker menu
     context_hook = None                        # window function adding speaker items to the right-click menu
+    gap_action = Signal(str, int)              # 2.3.2: ("use" | "dismiss", gap id)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -57,7 +87,8 @@ class TranscriptEdit(QTextEdit):
     # ------------------------------------------------------------------ content
     def _data(self, b):
         return BlockData(b["start"], b["end"], b.get("lang", ""), b.get("flag", ""), b.get("subs"),
-                         b.get("orig_text", b["text"]), b.get("spk"), b.get("spk_unsure"))
+                         b.get("orig_text", b["text"]), b.get("spk"), b.get("spk_unsure"), b.get("gap"),
+                         b.get("source", ""))
 
     # ------------------------------------------------------------------ speaker labels (2.4.0)
     def _dark(self):
@@ -181,6 +212,40 @@ class TranscriptEdit(QTextEdit):
             block = block.next()
         return out
 
+    def _link(self, href, tip):
+        f = QTextCharFormat()
+        f.setAnchor(True)
+        f.setAnchorHref(href)
+        f.setForeground(QColor(LINK_DARK if self._dark() else LINK_LIGHT))
+        f.setFontUnderline(True)
+        f.setToolTip(tip)
+        return f
+
+    def _gap_format(self):
+        bf = QTextBlockFormat()
+        bf.setBottomMargin(6)
+        bf.setBackground(QColor(*GAP_TINT))
+        return bf
+
+    def _insert_gap_body(self, cur, gap, with_suggestion=True):
+        """'Not transcribed: 5.0 s of speech – listen' (+ the text another model heard, with its two links)."""
+        head, link = tc.note_parts(gap)
+        bold = QTextCharFormat()
+        bold.setFontWeight(QFont.Bold)
+        label = "Not transcribed:"
+        cur.insertText(label, bold)
+        cur.insertText(head[len(label):], QTextCharFormat())
+        cur.insertText(link, self._link(f"t:{float(gap['start']):.3f}", "Play the gap"))
+        sugg = tc.suggestion_text(gap) if with_suggestion else ""
+        if sugg:
+            cur.insertText(LS + sugg + "  ", QTextCharFormat())
+            cur.insertText(USE, self._link(f"use:{int(gap['id'])}", "Put this text in the transcript in place of the "
+                                                                    "gap line (Edit > Use Suggested Text)"))
+            cur.insertText("  ", QTextCharFormat())
+            cur.insertText(DISMISS, self._link(f"dismiss:{int(gap['id'])}", "Keep the gap line without this text "
+                                                                            "(Edit > Dismiss Suggestion)"))
+        cur.setCharFormat(QTextCharFormat())
+
     def set_blocks(self, blocks, keep_modified=False):
         self.blockSignals(True)
         self.clear()
@@ -188,10 +253,19 @@ class TranscriptEdit(QTextEdit):
         self._hl = None
         self.setExtraSelections([])
         cur = self.textCursor()
-        amber = QColor(255, 196, 61, 70)
+        amber = QColor(*AMBER)
         for i, b in enumerate(blocks):
             if i:
                 cur.insertBlock()
+            if b.get("flag") == "gap" and b.get("gap"):
+                cur.setBlockFormat(self._gap_format())
+                self._insert_time(cur, b["start"])
+                self._insert_gap_body(cur, b["gap"], b["gap"].get("state") != "dismissed")
+                d = self._data(b)
+                d.flag, d.subs = "gap", []
+                d.text = cur.block().text()[self._prefix_len(cur.block()):]
+                cur.block().setUserData(d)
+                continue
             bf = QTextBlockFormat()
             bf.setBottomMargin(6)
             if b.get("flag") == "check":
@@ -226,6 +300,7 @@ class TranscriptEdit(QTextEdit):
         bf.setBottomMargin(6)
         cur.setBlockFormat(bf)
         self._insert_time(cur, b["start"])
+        self._insert_speaker(cur, b.get("spk"), b.get("spk_unsure"))   # each channel a speaker: live labels (2.4.1)
         cur.insertText(b["text"], QTextCharFormat())
         b = dict(b)
         b.setdefault("subs", [{"start": b["start"], "end": b["end"], "flag": b.get("flag", ""), "c0": 0,
@@ -237,22 +312,130 @@ class TranscriptEdit(QTextEdit):
             self.ensureCursorVisible()
 
     def blocks(self):
-        """The edited transcript. New lines a user typed join the block above."""
+        """The edited transcript. New lines a user typed join the block above.
+        2.3.2: a "Not transcribed" line comes back as {"flag": "gap", "gap": record} while it shows what the program
+        wrote (its state "dismissed" when the suggestion was dismissed); with the gap's text used, as a paragraph
+        with "source" (the model); with words the user typed into it, as a paragraph of those words."""
         out = []
         block = self.document().begin()
         while block.isValid():
             data = block.userData()
             text = (self.body_text(block) if isinstance(data, BlockData) else PREFIX.sub("", block.text())).strip()
-            if isinstance(data, BlockData):
+            if isinstance(data, BlockData) and data.gap:
+                b = self._gap_block(data, text)
+                if b:
+                    out.append(b)
+            elif isinstance(data, BlockData):
                 b = {"start": data.start, "end": data.end, "text": text, "lang": data.lang, "flag": data.flag}
                 if data.spk:
                     b["spk"] = data.spk
                     b["spk_unsure"] = data.spk_unsure
+                if data.source:
+                    b["source"] = data.source
                 out.append(b)
             elif text and out:
                 out[-1]["text"] = (out[-1]["text"] + " " + text).strip()
             block = block.next()
         return [b for b in out if b["text"]]
+
+    def _gap_block(self, d, text):
+        gap = dict(d.gap)
+        note, full = gap_bodies(gap)
+        base = {"start": d.start, "end": d.end, "lang": d.lang}
+        if text == note.strip() or (full and text == full.strip()):
+            gap["state"] = "dismissed" if (full and text == note.strip()) else "open"
+            return dict(base, text=tc.note_text(gap), flag="gap", gap=gap)
+        used = used_body(gap)
+        if used and text == used.strip():
+            b = dict(base, text=text, flag="", source=(gap.get("retry") or {}).get("model", ""),
+                     gap_used=int(gap["id"]))
+            if d.spk:  # the channel speaker of the gap, or one the user gave the paragraph (2.4.1)
+                b["spk"], b["spk_unsure"] = d.spk, d.spk_unsure
+            return b
+        for piece in sorted([x for x in (full, note) if x], key=len, reverse=True):
+            text = text.replace(piece.strip(), " ")
+        sugg = tc.suggestion_text(dict(gap, state="open"))
+        for piece in ([LS + sugg + "  " + USE + "  " + DISMISS, sugg, USE + "  " + DISMISS] if sugg else []):
+            text = text.replace(piece, " ")
+        text = re.sub(r"\s+", " ", text.replace(LS, " ")).strip()
+        return dict(base, text=text, flag="", gap_typed=int(gap["id"])) if text else None
+
+    # ------------------------------------------------------------------ gap lines (2.3.2)
+    def _gap_block_by_id(self, gap_id):
+        block = self.document().begin()
+        while block.isValid():
+            d = block.userData()
+            if isinstance(d, BlockData) and d.gap and int(d.gap.get("id", -1)) == int(gap_id):
+                return block
+            block = block.next()
+        return None
+
+    def gap_at_cursor(self):
+        d = self.textCursor().block().userData()
+        return dict(d.gap) if isinstance(d, BlockData) and d.gap else None
+
+    def _replace_body(self, block, fill):
+        """Replace the text after the block's time with fill(cursor) as one undoable edit."""
+        cur = QTextCursor(block)
+        cur.beginEditBlock()
+        cur.setPosition(block.position() + self._prefix_len(block))
+        cur.movePosition(QTextCursor.EndOfBlock, QTextCursor.KeepAnchor)
+        cur.removeSelectedText()
+        cur.setCharFormat(QTextCharFormat())
+        fill(cur)
+        cur.endEditBlock()
+        self._cache = None
+
+    def update_gap(self, gap):
+        """New information for a gap line (the text another model heard). The line is redrawn only while it still
+        shows what the program wrote; returns True if it was redrawn."""
+        block = self._gap_block_by_id(gap["id"])
+        if block is None:
+            return False
+        d = block.userData()
+        body = block.text()[self._prefix_len(block):].strip()
+        note, full = gap_bodies(d.gap)
+        if body not in {note.strip(), (full or note).strip()}:
+            d.gap = dict(gap, state=d.gap.get("state", "open"))
+            return False
+        d.gap = dict(gap)
+        self._replace_body(block, lambda c: self._insert_gap_body(c, d.gap, gap.get("state") != "dismissed"))
+        d.text = block.text()[self._prefix_len(block):]
+        return True
+
+    def use_gap(self, gap_id, text, source):
+        """Use this text: the gap line becomes a paragraph of the text another model heard (one undoable edit)."""
+        block = self._gap_block_by_id(gap_id)
+        if block is None:
+            return False
+        d = block.userData()
+        d.gap = dict(d.gap, used_text=text, state="used")
+        body = used_body(d.gap)
+        cur = QTextCursor(block)
+        cur.beginEditBlock()
+        bf = QTextBlockFormat()
+        bf.setBottomMargin(6)
+        cur.setBlockFormat(bf)
+        cur.setPosition(block.position() + self._prefix_len(block))
+        cur.movePosition(QTextCursor.EndOfBlock, QTextCursor.KeepAnchor)
+        cur.removeSelectedText()
+        d.spk, d.spk_unsure = d.gap.get("spk"), False   # a channel speaker's gap: the paragraph gets its label
+        self._insert_speaker(cur, d.spk, False)
+        cur.insertText(body, QTextCharFormat())
+        cur.endEditBlock()
+        d.source = source
+        self._cache = None
+        return True
+
+    def dismiss_gap(self, gap_id):
+        """Dismiss: keep the gap line without the text another model heard (one undoable edit)."""
+        block = self._gap_block_by_id(gap_id)
+        if block is None:
+            return False
+        d = block.userData()
+        d.gap = dict(d.gap, state="dismissed")
+        self._replace_body(block, lambda c: self._insert_gap_body(c, d.gap, False))
+        return True
 
     # ------------------------------------------------------------------ sentences (proofreading)
     def _prefix_len(self, block):
@@ -392,6 +575,9 @@ class TranscriptEdit(QTextEdit):
         elif href.startswith("s:"):
             block = self.cursorForPosition(e.position().toPoint()).block()
             self.speaker_clicked.emit(block, e.globalPosition().toPoint())
+        elif href.startswith(("use:", "dismiss:")):
+            kind, _, gid = href.partition(":")
+            self.gap_action.emit(kind, int(gid))
         elif e.modifiers() & Qt.ControlModifier:  # Ctrl+click: play the sentence under the mouse
             s = self.sentence_at_cursor(self.cursorForPosition(e.position().toPoint()))
             if s:
@@ -399,7 +585,8 @@ class TranscriptEdit(QTextEdit):
 
     def mouseMoveEvent(self, e):
         href = self.anchorAt(e.position().toPoint())
-        self.viewport().setCursor(Qt.PointingHandCursor if href[:2] in ("t:", "s:") else Qt.IBeamCursor)
+        self.viewport().setCursor(Qt.PointingHandCursor if href.startswith(("t:", "s:", "use:", "dismiss:"))
+                                  else Qt.IBeamCursor)
         super().mouseMoveEvent(e)
 
     def contextMenuEvent(self, e):

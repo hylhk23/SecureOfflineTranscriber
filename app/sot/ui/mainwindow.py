@@ -3,6 +3,7 @@ status line and statistics bar. Recognition runs in the worker process (sot.work
 import datetime
 import html
 import logging
+import math
 import os
 import time
 from collections import Counter
@@ -17,15 +18,18 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QFile
                                QSizePolicy)
 
 from .. import APP_NAME, APP_TITLE, SESSION_EXT, VERSION, audioproc, exporters, media, paths, postproc, session, stats, system
+from .. import channels as chmod
 from .. import speakers as spk
 from .. import spelling, voicelib
 from .. import summary as summ
+from .. import transcript_check as tc
 from ..modelmgr import LANG_NAMES, human_size, ram_gb
 from ..summaryworker import SummaryWorker
 from ..settings import DEFAULTS
-from .dialogs import (AboutDialog, ExportDialog, FindReplaceDialog, FirstRunDialog, ReportDialog,
+from .dialogs import (AboutDialog, ExportDialog, FindReplaceDialog, FirstRunDialog, LicenceDialog, ReportDialog,
                       ShortcutsDialog, file_properties_text, parse_time)
 from .options import HOTWORD_LIMIT, LANGS, OptionsDialog, run_with_progress
+from . import contrast
 from .player import Player
 from .speakerui import (DEFAULT_NAME, ConsentDialog, IdentifyDialog, SpeakersPanel, VoiceLibraryDialog,
                         detail_text, split_default)
@@ -45,6 +49,7 @@ MEDIA_EXT = {".wav", ".mp3", ".m4a", ".aac", ".flac", ".ogg", ".opus", ".wma", "
 class MainWindow(QMainWindow):
     def __init__(self, settings, manager, worker, icon_path):
         super().__init__()
+        contrast.keep_placeholder_readable(QApplication.instance())  # secondary text at 4.5:1 or more
         self.settings = settings
         self.manager = manager
         self.worker = worker
@@ -81,6 +86,8 @@ class MainWindow(QMainWindow):
         self.speakers = {}        # speaker id -> {"name", "person", "level", "score", "centroid", ...} (2.4.0)
         self.speaker_run = {}     # how the speakers on screen were found (models, channels, date)
         self.spjob = None         # speaker identification running in the worker
+        self.coverage = None      # 2.3.2: the transcript check of the text on screen (transcript_check.check)
+        self.levels = {}          # 2.3.2: loudness every 100 ms, {"mix" or "0", "1" (channel): array}
         self.sworker = SummaryWorker(settings.data_folder())
         self._build_ui()
         self._build_menus()
@@ -207,6 +214,7 @@ class MainWindow(QMainWindow):
         self.editor = TranscriptEdit()
         self.editor.time_clicked.connect(self.play_from)
         self.editor.textChanged.connect(self._edited)
+        self.editor.gap_action.connect(self._gap_action)
         self.raw = QPlainTextEdit()
         self.raw.setReadOnly(True)
         self.raw.setLineWrapMode(QPlainTextEdit.NoWrap)
@@ -320,6 +328,10 @@ class MainWindow(QMainWindow):
         self.a_rename_spk = self._act(m, "Re&name Speaker…", lambda: self.rename_speaker_dialog())
         self.a_change_spk = self._act(m, "C&hange Speaker of Paragraph…", lambda: self.change_paragraph_speaker())
         self.a_merge_spk = self._act(m, "&Merge Speakers…", lambda: self.merge_speakers())
+        self.a_use_gap = self._act(m, "Use Suggested Te&xt", lambda: self.use_gap_text(), "Ctrl+Shift+U",
+                                   tip="On a Not transcribed line: use the text another model heard there")
+        self.a_dismiss_gap = self._act(m, "&Dismiss Suggestion", lambda: self.dismiss_gap_text(), "Ctrl+Shift+D",
+                                       tip="On a Not transcribed line: keep the line without the other model's text")
         for a in (self.a_cut, self.a_copy, self.a_paste, self.a_selall, self.a_undo, self.a_redo):
             a.setShortcutContext(Qt.WidgetWithChildrenShortcut)  # let the text widgets handle their own keys
         # Transcribe
@@ -336,8 +348,8 @@ class MainWindow(QMainWindow):
         m.addSeparator()
         self.a_play = self._act(m, "&Play / Pause", self.play_pause, "F9")
         self.a_replay = self._act(m, "&Replay Sentence", self.replay_sentence, "F6")
-        self.a_prev_unsure = self._act(m, "Previous &Unsure Line", lambda: self.unsure_line(-1), "F7")
-        self.a_next_unsure = self._act(m, "&Next Unsure Line", lambda: self.unsure_line(1), "F8")
+        self.a_prev_unsure = self._act(m, "Previous &Unsure Line or Gap", lambda: self.unsure_line(-1), "F7")
+        self.a_next_unsure = self._act(m, "&Next Unsure Line or Gap", lambda: self.unsure_line(1), "F8")
         self._act(m, "Skip &Back 5 s\tCtrl+Left", lambda: self.skip(-5))
         self._act(m, "Skip &Forward 5 s\tCtrl+Right", lambda: self.skip(5))
         self.pspeed_menu = m.addMenu("Playback Spee&d")
@@ -414,7 +426,18 @@ class MainWindow(QMainWindow):
         self._act(m, "Open &Log Folder", lambda: system.open_folder(os.path.join(self.settings.data_folder(), "logs")))
         self._act(m, "Check for &Updates", self.check_updates)
         m.addSeparator()
-        self._act(m, "&About", lambda: AboutDialog(self, self.icon_path).exec())
+        self._act(m, "L&icence…", self.licence_info)   # &L is Open Log Folder
+        self._act(m, "&About", self.about)
+
+    def licence_info(self):
+        """Help > Licence (2.4.1); modeless, so the program folder can be opened beside it."""
+        dlg = LicenceDialog(self)
+        dlg.setAttribute(Qt.WA_DeleteOnClose)
+        self._licence_dlg = dlg
+        dlg.open()
+
+    def about(self):
+        AboutDialog(self, self.icon_path).exec()   # reads the licence again each time, on this computer only
 
     def _active(self):
         w = self.tabs.currentWidget()
@@ -730,6 +753,8 @@ class MainWindow(QMainWindow):
         self.editor.document().setModified(False)
         self.summary = None
         self.summary_modified = False
+        self.coverage = None
+        self.levels = {}
         self.summary_view.clear()
         self.speakers, self.speaker_run = {}, {}
         self.editor.speaker_names, self.editor.speaker_order = {}, []
@@ -930,8 +955,15 @@ class MainWindow(QMainWindow):
             cands[code] = [self.model_dict(x) for x in self.manager.candidates(code)]
         self.raw_lines, self.cleanup_log, self.segments, self.shown_blocks = [], [], [], []
         self.session_path, self.autosave_paths, self.resume = None, {}, None
+        self.levels, self.coverage = {}, None
+        # a new transcript starts with no speakers (2.4.1: the old names and the Speakers panel stayed after
+        # Start Again, and would have named the new channel speakers)
+        self.speakers, self.speaker_run = {}, {}
+        self.editor.speaker_names, self.editor.speaker_order = {}, []
+        self.refresh_speaker_panel()
         hot, words, scope = self._hotwords()
         job = {"path": info["path"], "track": self.track, "duration": info["duration"], "language": lang,
+               "channels_n": self._channel_count(info),
                "model": self.model_dict(m) if (m and self.settings.get("transcription.model") != "auto") or
                (m and lang != "auto") else None,
                "lid": self.model_dict(lid) if lid and lang == "auto" else None,
@@ -983,6 +1015,9 @@ class MainWindow(QMainWindow):
             lang = "en"
         hot, _, scope = self._hotwords()
         job = {"path": info["path"], "track": self.track, "duration": info["duration"], "language": lang,
+               "channels_n": self._channel_count(info),
+               # the channels of the first run (a transcript from before 2.3.2: as it was, no split)
+               "channels": jm.get("channels") or {"mode": "normal", "notes": [], "warn": ""},
                "model": model, "lid": None, "candidates": {}, "settings": dict(self.settings.values),
                "hotwords": hot, "hotwords_scope": scope, "start_at": resume_at,
                "background": bool(self.settings.get("general.background_priority") or
@@ -996,9 +1031,16 @@ class MainWindow(QMainWindow):
         log.info("resuming %s at %.1f s with %s", os.path.basename(info["path"]), resume_at, model.get("name"))
         return self._launch(info, job, None, lang, chosen)
 
+    def _channel_count(self, info):
+        try:
+            return chmod.channel_count(info["audio"][self.track]["channels"])
+        except (KeyError, IndexError, TypeError):
+            return 0
+
     def _launch(self, info, job, qitem, lang, chosen_lang):
         self.job = {"info": info, "qitem": qitem, "language": lang, "model": job.get("model"), "done_s":
-                    float(job.get("start_at") or 0), "chosen_lang": chosen_lang, "stage": "Starting", "live": {}}
+                    float(job.get("start_at") or 0), "chosen_lang": chosen_lang, "stage": "Starting", "live": {},
+                    "phase": "transcribe", "channels": job.get("channels")}
         self.job_segments = []
         self.job_t0 = time.perf_counter()
         self.editor.setReadOnly(True)
@@ -1025,7 +1067,7 @@ class MainWindow(QMainWindow):
             return
         self.stop_all = True
         self.worker.cancel()
-        self.stage("Stopping…")
+        self.stage("Stopping the gap check…" if self.job.get("phase") == "gaps" else "Stopping…")
 
     # ---------------------------------------------------------------- worker events
     def _tick(self):
@@ -1051,7 +1093,11 @@ class MainWindow(QMainWindow):
             for ev in self.worker.poll():
                 self._event(ev)
             if self.job and not self.worker.alive():
-                self._failed("The recognition process ended unexpectedly. The text done so far is kept; see the log.")
+                if self.job.get("phase") == "gaps":
+                    self._gaps_done(None, "the recognition process ended unexpectedly")
+                else:
+                    self._failed("The recognition process ended unexpectedly. The text done so far is kept; see the "
+                                 "log.")
             if self.job:
                 self._live_stats()
         self._update_pos()
@@ -1059,6 +1105,8 @@ class MainWindow(QMainWindow):
     def _event(self, ev):
         kind = ev[0]
         j = self.job
+        if j.get("phase") == "gaps":
+            return self._gap_event(ev)
         if kind == "stage":
             j["stage"] = ev[1]
             self.stage(ev[1])
@@ -1083,6 +1131,19 @@ class MainWindow(QMainWindow):
             j["model"] = ev[1]["model"]
             j["language"] = ev[1]["language"]
             self._journal()
+        elif kind == "channels":  # 2.3.2: which channels the worker decodes (each a speaker, duplicates)
+            plan = ev[1] or {}
+            j["channels"] = plan
+            for line in plan.get("notes") or []:
+                self.raw_lines.append(line)
+                self.raw.appendPlainText(line)
+            if plan.get("warn"):
+                j["channels_warn"] = plan["warn"]
+            if plan.get("mode") == "split":
+                self._channel_speakers(plan)
+        elif kind == "levels":  # 2.3.2: loudness of a block, for the transcript check
+            key, t0, data = ev[1], ev[2], ev[3]
+            self.levels[key] = tc.place(self.levels.get(key), t0, tc.unpack(data))
         elif kind == "segment":
             seg = ev[1]
             self.job_segments.append(seg)
@@ -1097,7 +1158,7 @@ class MainWindow(QMainWindow):
                 if variant:
                     live["text"], _ = postproc.respell(
                         live["text"], variant, postproc.vocabulary_terms(self.settings, j["language"]))
-            self.editor.append_block(live)
+            self.editor.append_block(live)   # a channel speaker's line shows its label (2.4.1)
             self.editor.document().setModified(False)  # live text is not an edit
             if len(self.job_segments) % 10 == 0 or time.perf_counter() - self._journal_t > 3:
                 self._journal()
@@ -1117,7 +1178,9 @@ class MainWindow(QMainWindow):
         system.journal_write(self.settings, {
             "path": j["info"]["path"], "track": self.track, "duration": j["info"]["duration"],
             "language": j["language"], "model": j["model"], "segments": prev + self.job_segments,
-            "language_detected": j["chosen_lang"] == "auto",
+            "language_detected": j["chosen_lang"] == "auto", "channels": j.get("channels"),
+            "speakers": self._speakers_for_session(),   # names of channel speakers (2.4.1), never voiceprints
+            "levels": {k: tc.to_text(v) for k, v in self.levels.items() if v is not None},
             "started": datetime.datetime.now().isoformat(timespec="seconds")})
 
     def _live_stats(self):
@@ -1159,7 +1222,8 @@ class MainWindow(QMainWindow):
         spelled = Counter()
         segs, reps = postproc.clean_segments(segs, self.settings, lang, spelled)
         rs = self.resume
-        if rs and rs["segments"] and segs:  # no repeated word where the resumed text joins the earlier text
+        if rs and rs["segments"] and segs and \
+                rs["segments"][-1].get("spk") == segs[0].get("spk"):  # same speaker on both sides
             t = postproc.trim_overlap(rs["segments"][-1]["text"], segs[0]["text"])
             if t != segs[0]["text"]:
                 cut = segs[0]["text"][:len(segs[0]["text"]) - len(t)].strip()
@@ -1191,6 +1255,7 @@ class MainWindow(QMainWindow):
         prev = rs["stats"] if rs else {}
         base_wall = float(prev.get("wall_s") or 0)
         self.stats = dict(wst)
+        self.stats.pop("channels", None)
         self.stats.update({"wall_s": base_wall + time.perf_counter() - self.job_t0, "audio_s": audio_s,
                            "duration": info["duration"], "model_name": model.get("name", ""),
                            "language_detected": j["chosen_lang"] == "auto", "clean_s": time.perf_counter() - t_clean})
@@ -1203,11 +1268,31 @@ class MainWindow(QMainWindow):
                 if not self.stats.get(k) and prev.get(k):
                     self.stats[k] = prev[k]
             self.stats["resumed"] = int(prev.get("resumed") or 0) + 1
+        plan = wst.get("channels") or j.get("channels") or {"mode": "normal"}
+        if plan.get("mode") == "split":
+            names = self.speaker_names()
+            self.stats["channels_note"] = "Each channel a speaker: " + ", ".join(
+                f"{names.get((plan.get('ids') or {}).get(k), v)} = channel {int(k) + 1}"
+                for k, v in sorted((plan.get("labels") or {}).items()))
+        old_ids = {g["id"] for g in (self.coverage or {}).get("gaps") or []}
+        self._transcript_check(audio_s, plan)
         low_note = self._speech_check(audio_s, cancelled)
-        self._show_merged(segs)
+        self._show_merged(segs, new_gap_ids={g["id"] for g in (self.coverage or {}).get("gaps") or []} - old_ids)
         if cancelled:
             self.status_msg(f"Stopped at {media.fmt_clock(audio_s)}. The text done so far is kept.")
-        self.job_meta = {"model": model, "language": lang, "partial": bool(cancelled)}
+        self.job_meta = {"model": model, "language": lang, "partial": bool(cancelled), "channels": plan}
+        j["fin"] = {"info": info, "q": j["qitem"], "cancelled": cancelled, "audio_s": audio_s, "low_note": low_note,
+                    "n": len(segs), "prev": prev, "base_wall": base_wall}
+        if self._start_gap_check():
+            return  # another model listens to the gaps first; _complete() follows
+        self._complete()
+
+    def _complete(self):
+        """The end of a job: save, statistics, Raw output, then the AI summary or the next file in the queue."""
+        j = self.job
+        fin = j["fin"]
+        info, q, cancelled, audio_s, low_note = fin["info"], fin["q"], fin["cancelled"], fin["audio_s"], fin["low_note"]
+        prev, base_wall = fin["prev"], fin["base_wall"]
         # save
         t_save = time.perf_counter()
         saved = self.autosave()
@@ -1219,21 +1304,26 @@ class MainWindow(QMainWindow):
         if saved and self.session_path:  # session again with final statistics
             self._write_session(self.session_path)
         system.journal_clear(self.settings)
-        q = j["qitem"]
-        log.info("job done: %s, %d segments, %s", os.path.basename(info["path"]), len(segs), stats.line(self.stats))
+        log.info("job done: %s, %d segments, %s", os.path.basename(info["path"]), fin["n"], stats.line(self.stats))
         self._end_job_ui()
+        gaps = self._open_gaps()
+        gap_part = f" \u00b7 {gaps} gap{'s' if gaps != 1 else ''}" if gaps else ""
         if q:
             q["status"] = f"Stopped at {media.fmt_clock(audio_s)}" if cancelled else \
-                "Done \u00b7 little speech found" if low_note else "Done"
+                "Done" + gap_part + (" \u00b7 little speech found" if low_note else "")
             q["error"] = low_note or ""
             self._queue_status(q)
             if self.queue_totals:
                 self.queue_totals["done"] += 1
                 self.queue_totals["audio_s"] += audio_s
                 self.queue_totals["wall_s"] += self.stats["wall_s"]
-        self.notify(f"{os.path.basename(info['path'])}: " + ("stopped" if cancelled else "transcript ready"))
+        self.notify(f"{os.path.basename(info['path'])}: " + ("stopped" if cancelled else "transcript ready")
+                    + (f" ({gaps} gap{'s' if gaps != 1 else ''} to listen to)" if gaps and not cancelled else ""))
         self.stage(("Stopped at " + media.fmt_clock(audio_s)) if cancelled else
-                   ("Done" + (f" · saved to {self.output_dir()}" if saved else "")))
+                   ("Done" + (f" \u00b7 {gaps} gap{'s' if gaps != 1 else ''} marked Not transcribed (F8 goes to "
+                              "them)" if gaps else "") + (f" · saved to {self.output_dir()}" if saved else "")))
+        if j.get("channels_warn") and not cancelled:
+            self.status_msg(j["channels_warn"])
         if low_note:
             self.status_msg("Little of the recording was recognised as speech; Raw output lists the stretches "
                             "without text.")
@@ -1257,14 +1347,296 @@ class MainWindow(QMainWindow):
                 and not (q and self.stop_all):
             if self.start_summary(auto=True, qitem=q):
                 if q:
-                    q["status"] = "Done · little speech found · writing summary" if low_note else \
-                        "Done · writing summary"
+                    q["status"] = "Done" + gap_part + (" · little speech found" if low_note else "") + \
+                        " · writing summary"
                     self._queue_status(q)
                 return  # the queue carries on when the summary is written
         if q and not self.stop_all:
             QTimer.singleShot(200, self._next_in_queue)
         elif q and self.queue_totals:
             self.stats_label.setText(stats.queue_line(self.queue_totals))
+
+    # ---------------------------------------------------------------- transcript check (2.3.2)
+    def _transcript_check(self, audio_s, plan):
+        """Compare the loudness of the recording with the times of the text; record the gaps (transcript_check)."""
+        for k in ("cov_pct", "cov_gaps", "cov_missing_s", "cov_speech_s"):
+            self.stats.pop(k, None)
+        if not self.settings.get("advanced.coverage_check"):
+            self.coverage = None
+            self.cleanup_log.append("Transcript check: off (Options > Advanced > Transcript check)")
+            return
+        if not self.levels:
+            if self.coverage is None:
+                self.cleanup_log.append("Transcript check: no loudness levels for this recording, so it was not "
+                                        "checked")
+            return
+        limit = int(math.ceil(float(audio_s) / tc.FRAME_S))
+        dur = (self.info or {}).get("duration") or 0
+        levels = {k: tc.trim_to(v, dur)[:limit] for k, v in self.levels.items() if v is not None}
+        ids = plan.get("ids") or {}
+        names = self.speaker_names()
+        labels = {k: names.get(ids.get(k), v) for k, v in (plan.get("labels") or {}).items()}
+        self.coverage = tc.check(levels, self.segments, labels, float(self.settings.get("advanced.coverage_min_s")),
+                                 previous=self.coverage, ids=ids)
+        if self.coverage["checked"]:
+            self.stats.update(cov_pct=self.coverage["accounted"], cov_gaps=self._open_gaps(),
+                              cov_missing_s=self.coverage["missing_s"], cov_speech_s=self.coverage["speech_s"])
+        self.cleanup_log += tc.raw_lines(self.coverage, media.fmt_clock)
+
+    def _open_gaps(self):
+        return len([g for g in (self.coverage or {}).get("gaps") or [] if g.get("state") not in ("used", "typed",
+                                                                                                  "removed")])
+
+    def _gap_record(self, gid):
+        for g in (self.coverage or {}).get("gaps") or []:
+            if int(g["id"]) == int(gid):
+                return g
+        return None
+
+    def _retry_model(self, used, lang):
+        """The model that listens to the gaps: the next installed model in the Automatic order for the language,
+        else the same model a second time. -> (ModelInfo, second_try) or (None, False)."""
+        code = lang if lang in dict(LANGS) and lang != "auto" else "en"
+        cands = self.manager.candidates(code)
+        for m in cands:
+            if m.key != used.get("key"):
+                return m, False
+        m = self.manager.find(used.get("key")) if used.get("key") else None
+        if m is not None and m.installed:
+            return m, True
+        return (cands[0], True) if cands else (None, False)
+
+    def _start_gap_check(self):
+        """Options > Advanced > Transcript check > Try another model on gaps. True if it started."""
+        j = self.job
+        if j["fin"]["cancelled"] or not self.coverage or not self.settings.get("advanced.coverage_retry"):
+            return False
+        todo = tc.open_for_retry(self.coverage)
+        if not todo or not self.info:
+            return False
+        used = (self.job_meta or {}).get("model") or {}
+        lang = (self.job_meta or {}).get("language") or "en"
+        m, second = self._retry_model(used, lang)
+        if m is None:
+            return False
+        model = self.model_dict(m)
+        label = m.name + (" (second try)" if second else "")
+        dur = self.info.get("duration") or 0
+        gaps = []
+        for g in todo:
+            a, b = tc.retry_window(g, dur)
+            gaps.append({"id": g["id"], "ch": g.get("ch"), "a": a, "b": b})
+        hot, _, scope = self._hotwords()
+        job = {"type": "gaps", "path": self.info["path"], "track": self.track, "duration": dur, "language": lang,
+               "model": model, "settings": dict(self.settings.values), "hotwords": hot, "hotwords_scope": scope,
+               "gaps": gaps, "channels": (self.job_meta or {}).get("channels"),
+               "unload_first": (not second) and ram_gb()[0] < 12,
+               "background": bool(self.settings.get("general.background_priority") or
+                                  self.settings.get("advanced.priority") == "below"),
+               "keep_loaded": bool(self.settings.get("advanced.keep_loaded"))}
+        j.update(phase="gaps", gap_model=model, gap_label=label, gap_total=len(gaps), gap_found=0, gap_none=0,
+                 gap_t0=time.perf_counter())
+        log.info("checking %d gap(s) with %s", len(gaps), model.get("name"))
+        self.worker.submit(job)
+        self.progress.setValue(0)
+        self.stage(f"Checking {len(gaps)} gap{'s' if len(gaps) != 1 else ''} with {label}")
+        q = j["fin"]["q"]
+        if q:
+            q["status"] = "Checking gaps"
+            self._queue_status(q)
+        return True
+
+    def _gap_event(self, ev):
+        kind = ev[0]
+        j = self.job
+        if kind == "stage":
+            self.stage(ev[1])
+        elif kind == "progress":
+            self.progress.setValue(int(min(1.0, ev[1] / max(1, ev[2])) * 1000))
+        elif kind == "suggest":
+            self._gap_suggestion(ev[1], ev[2])
+        elif kind == "raw":
+            self.raw_lines.append(ev[1])
+        elif kind == "done":
+            self._gaps_done(ev[1])
+        elif kind == "error":
+            self._gaps_done(None, ev[1])
+        _ = j
+
+    def _neighbour_text(self, rec):
+        """The text just before and just after a gap (same speaker when each channel is a speaker)."""
+        before = after = ""
+        for sg in self.segments:
+            if sg.get("ch") != rec.get("ch"):
+                continue
+            if sg["end"] <= rec["start"] + 0.5:
+                before = sg["text"]
+            elif sg["start"] >= rec["end"] - 0.5 and not after:
+                after = sg["text"]
+        return before, after
+
+    def _gap_suggestion(self, gid, payload):
+        """What the other model heard in one gap: offered on the gap line (never put in the text on its own)."""
+        j = self.job
+        rec = self._gap_record(gid)
+        if rec is None:
+            return
+        label = j["gap_label"]
+        name = j["gap_model"].get("name", "")
+        clock = media.fmt_clock(rec["start"])
+        for n in payload.get("notes") or []:
+            self.cleanup_log.append(f"Gap [{clock}] {label}: not offered \"{n.get('text', '')}\" - {n.get('why', '')}")
+        segs = list(payload.get("segments") or [])
+        lang = (self.job_meta or {}).get("language")
+        if segs:
+            segs, dropped = postproc.filter_segments(segs, self.settings)
+            for sg, why in dropped:
+                self.cleanup_log.append(f"Gap [{clock}] {label}: not offered \"{sg['text']}\" - {why}")
+            segs, _ = postproc.clean_segments(segs, self.settings, lang)
+        text = ""
+        for sg in segs:
+            text = postproc.join_text(text, sg["text"].strip())
+        before, after = self._neighbour_text(rec)
+        text = tc.trim_tail_overlap(postproc.trim_overlap(before, text), after).strip()
+        if text and tc.covers_gap(segs, rec):
+            rec["retry"] = {"model": name, "label": label, "text": text,
+                            "start": round(float(segs[0]["start"]), 2), "end": round(float(segs[-1]["end"]), 2)}
+            j["gap_found"] += 1
+            self.cleanup_log.append(f"Gap [{clock}] {label} heard: \"{text}\"")
+        else:
+            rec["retry"] = {"model": name, "label": label, "none": True}
+            j["gap_none"] += 1
+            self.cleanup_log.append(f"Gap [{clock}] {label} heard no words it is sure of")
+        was = self.editor.document().isModified()
+        if self.editor.update_gap(rec):
+            self.editor.document().clearUndoRedoStacks()  # the program's own change while the job runs
+        self.editor.document().setModified(was)
+
+    def _gaps_done(self, st, error=None):
+        j = self.job
+        if not j or j.get("phase") != "gaps":
+            return
+        j["phase"] = "done"
+        label = j.get("gap_label", "")
+        if error:
+            self.cleanup_log.append(f"Gap check with {label} stopped: {error}")
+            log.warning("gap check failed: %s", error)
+        else:
+            n, total = int(st.get("checked") or 0), int(st.get("total") or j.get("gap_total") or 0)
+            self.cleanup_log.append(f"Gaps checked with {label}: {n} of {total}; words offered for {j['gap_found']}, "
+                                    f"none for {j['gap_none']}" + (" (stopped)" if st.get("cancelled") else ""))
+            self.stats["recheck_s"] = float(st.get("recheck_s") or 0) + float(st.get("load_s") or 0)
+        self.stats["recheck_model"] = label
+        self._complete()
+
+    def _gap_action(self, kind, gid):
+        """The 'Use this text' and 'Dismiss' links on a gap line."""
+        if kind == "use":
+            self.use_gap_text(gid)
+        else:
+            self.dismiss_gap_text(gid)
+
+    def _gap_for_action(self, gid):
+        if self.job:
+            self.status_msg("Wait for the job to finish.")
+            return None
+        if gid is None:
+            g = self.editor.gap_at_cursor()
+            if not g:
+                self.status_msg("Put the cursor on a Not transcribed line first (F7 / F8 go to them).")
+                return None
+            gid = g["id"]
+        rec = self._gap_record(gid)
+        if rec is None or not (rec.get("retry") or {}).get("text"):
+            self.status_msg("No other model's text on this line. Listen to the gap and type what you hear in place "
+                            "of the line.")
+            return None
+        return rec
+
+    def use_gap_text(self, gid=None):
+        """Edit > Use Suggested Text: the text another model heard replaces the gap line (Ctrl+Z undoes it)."""
+        rec = self._gap_for_action(gid)
+        if rec is None:
+            return
+        retry = rec["retry"]
+        if self.editor.use_gap(rec["id"], retry["text"], retry.get("model", "")):
+            rec["state"], rec["used_text"] = "used", retry["text"]
+            self.editor.document().setModified(True)
+            self.cleanup_log.append(f"Gap [{media.fmt_clock(rec['start'])}]: used the text {retry.get('label')} heard")
+            self.update_title()
+            self.status_msg(f"Used the text {retry.get('label')} heard at {media.fmt_clock(rec['start'])}. "
+                            "Ctrl+Z undoes it.")
+
+    def dismiss_gap_text(self, gid=None):
+        """Edit > Dismiss Suggestion: keep the gap line without the other model's text."""
+        rec = self._gap_for_action(gid)
+        if rec is None:
+            return
+        if self.editor.dismiss_gap(rec["id"]):
+            rec["state"] = "dismissed"
+            self.editor.document().setModified(True)
+            self.update_title()
+            self.status_msg(f"Suggestion dismissed at {media.fmt_clock(rec['start'])}; the gap line stays.")
+
+    def _sync_gap_states(self):
+        """The state of each gap as the transcript on screen shows it (the user can undo, type or delete)."""
+        if not self.coverage:
+            return
+        seen = {}
+        for b in self.editor.blocks():
+            if b.get("flag") == "gap" and b.get("gap"):
+                seen[int(b["gap"]["id"])] = b["gap"].get("state", "open")
+            elif b.get("gap_used") is not None:
+                seen[int(b["gap_used"])] = "used"
+            elif b.get("gap_typed") is not None:
+                seen[int(b["gap_typed"])] = "typed"
+        for g in self.coverage.get("gaps") or []:
+            st = seen.get(int(g["id"]))
+            if st:
+                g["state"] = st
+            elif not self.job:
+                g["state"] = "removed" if g.get("state") != "used" else "used"
+
+    def _check_public(self):
+        """The transcript check for the JSON export."""
+        cov = self.coverage
+        if not cov or not cov.get("checked"):
+            return {"checked": False}
+        gaps = []
+        for g in cov["gaps"]:
+            row = {"start": g["start"], "end": g["end"], "seconds": g["seconds"], "speech_level_share": g["ratio"],
+                   "state": g.get("state", "open")}
+            name = self.speaker_names().get(g.get("spk")) or g.get("speaker")
+            if name:
+                row["speaker"] = name
+            r = g.get("retry") or {}
+            if r.get("text"):
+                row["other_model"], row["other_model_heard"] = r.get("label"), r["text"]
+            elif r.get("none"):
+                row["other_model"], row["other_model_heard"] = r.get("label"), None
+            gaps.append(row)
+        return {"checked": True, "speech_energy_accounted_for": round(cov["accounted"], 4),
+                "speech_level_s": cov["speech_s"], "without_text_s": cov["missing_s"],
+                "checked_from": cov.get("from"), "checked_to": cov.get("to"), "shortest_gap_s": cov.get("min_gap_s"),
+                "note": "Loudness compared with the times of the text: a gap is a place to listen, not proof that "
+                        "speech was missed.", "gaps": gaps}
+
+    def _gap_blocks(self, since=None, skip=()):
+        """Blocks for the gaps of the transcript check: a "Not transcribed" line, or the text the user took for it."""
+        out = []
+        for g in (self.coverage or {}).get("gaps") or []:
+            if g["id"] in skip or (since is not None and g["start"] < since - 1.0) or g.get("state") == "removed":
+                continue
+            if g.get("state") == "used" and g.get("used_text"):
+                b = {"start": g["start"], "end": g["end"], "text": g["used_text"], "flag": "",
+                     "source": (g.get("retry") or {}).get("model", "")}
+                if g.get("spk"):  # a channel speaker's gap: the paragraph gets the speaker's label
+                    b["spk"] = g["spk"]
+                out.append(b)
+            elif g.get("state") != "typed":
+                out.append({"start": g["start"], "end": g["end"], "text": tc.note_text(g), "flag": "gap",
+                            "gap": dict(g)})
+        return out
 
     def _speech_check(self, audio_s, cancelled):
         """Issue #1: list long stretches without text in Raw output, and warn when little of the recording was
@@ -1307,7 +1679,8 @@ class MainWindow(QMainWindow):
             self.segments = (rs["segments"] if rs else []) + new
             self._show_merged(new)
         if self.segments:  # Resume can carry on from the end of this text
-            self.job_meta = {"model": j.get("model") or {}, "language": j.get("language"), "partial": True}
+            self.job_meta = {"model": j.get("model") or {}, "language": j.get("language"), "partial": True,
+                             "channels": j.get("channels")}
             self.stats = dict(rs["stats"]) if rs else {}
             self.stats.update({"cancelled": True, "language_detected": j["chosen_lang"] == "auto"})
         self.resume = None
@@ -1333,11 +1706,18 @@ class MainWindow(QMainWindow):
             for i, b in enumerate(blocks):
                 b["segs"] = [offset + i]
             return blocks
+        breaks = [g["start"] for g in (self.coverage or {}).get("gaps") or []]  # a gap line goes between paragraphs
         paras = postproc.paragraphs(segs, float(self.settings.get("output.para_pause")),
-                                    int(self.settings.get("output.para_chars")))
+                                    int(self.settings.get("output.para_chars")), breaks)
         for p in paras:
             p["segs"] = [offset + i for i in p["segs"]]
         return paras
+
+    @staticmethod
+    def _merge_by_time(blocks, extra):
+        if not extra:
+            return blocks
+        return sorted(blocks + extra, key=lambda b: (float(b["start"]), b.get("flag") == "gap"))
 
     def attach_subs(self, blocks):
         """Give edited or reloaded blocks the sentence times of the paragraphs they came from (proofreading)."""
@@ -1356,18 +1736,21 @@ class MainWindow(QMainWindow):
         if blocks is None:
             blocks = self.blocks_from_segments()
             self.shown_blocks = [dict(b) for b in blocks]
+            blocks = self._merge_by_time(blocks, self._gap_blocks())
         else:
             blocks = self.attach_subs(blocks)
         self.editor.set_blocks(blocks)
 
-    def _show_merged(self, new_segs):
+    def _show_merged(self, new_segs, new_gap_ids=()):
         """After a resumed job: keep the edits made to the earlier text, add the new paragraphs after it."""
         rs = self.resume
         if rs and rs.get("edited") is not None:
             n0 = len(rs["segments"])
             new_blocks = self.blocks_from_segments(new_segs, offset=n0)
             self.shown_blocks = rs["shown"] + [dict(b) for b in new_blocks]
-            self.editor.set_blocks(self.attach_subs(rs["edited"]) + new_blocks)
+            old = {int(b["gap"]["id"]) for b in rs["edited"] if b.get("flag") == "gap" and b.get("gap")}
+            gaps = [b for b in self._gap_blocks(since=rs["at"]) if b.get("gap", {}).get("id") in set(new_gap_ids) - old]
+            self.editor.set_blocks(self.attach_subs(rs["edited"]) + self._merge_by_time(new_blocks, gaps))
             self.editor.document().setModified(True)
         else:
             self.show_blocks()
@@ -1413,6 +1796,9 @@ class MainWindow(QMainWindow):
                 f"voice detection off (Whisper) {s.get('advanced.vad_off')}, normalise {s.get('advanced.normalise')} "
                 f"({s.get('advanced.target_dbfs')} dBFS, max +{s.get('advanced.max_gain_db')} dB), "
                 f"noise reduction {s.get('advanced.noise_reduction')}, "
+                f"channels {s.get('advanced.stereo')} (duplicates checked {s.get('advanced.dedupe_channels')}), "
+                f"transcript check {'≥ %s s' % s.get('advanced.coverage_min_s') if s.get('advanced.coverage_check') else 'off'}"
+                f"{', another model on gaps' if s.get('advanced.coverage_check') and s.get('advanced.coverage_retry') else ''}, "
                 f"compute {s.get('advanced.compute_type')}, vocabulary set '{s.get('vocabulary.active')}'",
                 "=" * 78]
         tail = ["", "=" * 78, "Clean-up:"] + (self.cleanup_log or ["(nothing changed)"])
@@ -1445,7 +1831,8 @@ class MainWindow(QMainWindow):
                 "duration": info.get("duration", 0), "language": lang, "language_name": LANG_NAMES.get(lang, lang),
                 "model": model.get("name", ""), "model_short": model.get("short", "model"),
                 "stats_line": stats.line(self.stats) if self.stats else "", "stats": self.stats_public(),
-                "version": VERSION, "speakers": self.speaker_names()}
+                "version": VERSION, "speakers": self.speaker_names(),
+                "check_line": tc.summary_line(self.coverage), "check": self._check_public()}
 
     def stats_public(self):
         return {k: (v if not isinstance(v, dict) else v.get("name")) for k, v in (self.stats or {}).items()}
@@ -1494,6 +1881,7 @@ class MainWindow(QMainWindow):
         blocks = self.editor.blocks()  # the edited transcript
         if not blocks:
             return []
+        self._sync_gap_states()
         meta = self.meta()
         base = exporters.base_name(meta, pattern)
         seg_blocks = None
@@ -1543,8 +1931,12 @@ class MainWindow(QMainWindow):
         if self.media_sha is None and info.get("path") and os.path.isfile(info["path"]):
             self.media_sha = media.sha256_file(info["path"])
         jm = getattr(self, "job_meta", {}) or {}
+        self._sync_gap_states()
         return {"media_path": info.get("path"), "media_sha256": self.media_sha, "track": self.track,
                 "duration": info.get("duration"), "language": jm.get("language"), "model": jm.get("model"),
+                "channels": jm.get("channels"),  # 2.3.2
+                "coverage": self.coverage,
+                "levels": {k: tc.to_text(v) for k, v in (self.levels or {}).items() if v is not None},
                 "segments": self.segments, "blocks": self.editor.blocks(), "raw": self.raw_lines,
                 "paragraphs": getattr(self, "shown_blocks", []),
                 "cleanup": self.cleanup_log, "stats": self.stats_public(), "exports": self.autosave_paths,
@@ -1621,13 +2013,16 @@ class MainWindow(QMainWindow):
         self.stats = data.get("stats") or {}
         self.job_meta = {"model": data.get("model") or {"name": self.stats.get("model", ""), "short": "model"},
                          "language": data.get("language"),
-                         "partial": bool(data.get("partial") or self.stats.get("cancelled"))}
+                         "partial": bool(data.get("partial") or self.stats.get("cancelled")),
+                         "channels": tc.clean_plan(data.get("channels"))}
+        self.coverage = tc.clean_loaded(data.get("coverage"))  # checked field by field (2.3.2)
+        self.levels = tc.clean_levels(data.get("levels"))
         self.autosave_paths = data.get("exports") or {}
         self.resume = None
         self.shown_blocks = data.get("paragraphs") or []
         self._speakers_from_session(data)
         if data.get("blocks"):
-            self.show_blocks(data["blocks"])
+            self.show_blocks(tc.clean_blocks(data["blocks"], self.coverage))
         else:
             self.show_blocks()
         self.editor.document().setModified(False)
@@ -1654,6 +2049,32 @@ class MainWindow(QMainWindow):
     def speaker_names(self):
         return {sid: sp["name"] for sid, sp in self.speakers.items()}
 
+    def _channel_speakers(self, plan):
+        """Each channel a speaker (2.4.1): the worker labels each channel's lines with a speaker id (S1, S2 ...);
+        here they get the names Speaker 1, Speaker 2 ... (the left channel takes the left-channel name, "Me" by
+        default, when the recorder's tag says the microphone is on the left). Names given earlier (a resumed
+        job, a reopened session) are kept. The Speakers panel then renames and merges them as for 2.4.0's
+        identified speakers; there are no voiceprints, so nothing can be saved to the voice library."""
+        from .speakerui import channel_tag
+        use = plan.get("use") or []
+        ids = plan.get("ids") or {}
+        labels = plan.get("labels") or {}
+        me_left = bool(channel_tag(self.info)) and len(use) == 2 and use[0] == 0
+        for k, c in enumerate(use):
+            sid = ids.get(str(c)) or f"S{k + 1}"
+            if sid in self.speakers:
+                continue
+            name = (self.settings.get("speakers.left_name") or "Me") if me_left and c == 0 else \
+                labels.get(str(c)) or f"Speaker {k + 1}"
+            self.speakers[sid] = {"name": name, "centroid": None, "person": None, "level": "", "score": 0,
+                                  "searched": False, "channel": c}
+        if not self.speaker_run:
+            self.speaker_run = {"date": datetime.datetime.now().isoformat(timespec="seconds"), "channels": True,
+                                "two_channels": False, "count": len(use)}
+        self.editor.speaker_names = self.speaker_names()
+        self.editor.speaker_order = list(self.speakers)
+        self.refresh_speaker_panel()
+
     def _library(self):
         path = voicelib.path_for(self.settings.data_folder())
         lib, problems = voicelib.load(path)
@@ -1661,7 +2082,8 @@ class MainWindow(QMainWindow):
 
     def _speakers_for_session(self):
         """Names and how they were found; never voiceprints (a session file can be shared)."""
-        return {sid: {k: sp.get(k) for k in ("name", "person", "level", "score") if sp.get(k)}
+        return {sid: dict({k: sp.get(k) for k in ("name", "person", "level", "score") if sp.get(k)},
+                          **({"channel": sp["channel"]} if isinstance(sp.get("channel"), int) else {}))
                 for sid, sp in self.speakers.items()}
 
     def _speakers_from_session(self, data):
@@ -1670,6 +2092,9 @@ class MainWindow(QMainWindow):
             if isinstance(sp, dict) and isinstance(sp.get("name"), str) and isinstance(sid, str):
                 self.speakers[sid] = {"name": sp["name"][:voicelib.MAX_NAME], "person": sp.get("person"),
                                       "level": sp.get("level", ""), "score": sp.get("score", 0), "centroid": None}
+                ch = sp.get("channel")
+                if isinstance(ch, int) and not isinstance(ch, bool) and 0 <= ch <= 7:  # a channel speaker (2.4.1)
+                    self.speakers[sid]["channel"] = ch
         self.speaker_run = data.get("speaker_run") if isinstance(data.get("speaker_run"), dict) else {}
         self.editor.speaker_names = self.speaker_names()
         self.editor.speaker_order = list(self.speakers)
@@ -1692,7 +2117,9 @@ class MainWindow(QMainWindow):
             shape, light, dark = spk.marker(self.editor.speaker_order.index(sid)
                                             if sid in self.editor.speaker_order else i)
             t = st.get(sid, {"seconds": 0.0, "turns": 0, "share": 0.0})
-            if not sp.get("centroid"):
+            if isinstance(sp.get("channel"), int):
+                why = "This speaker comes from a channel of the recording, so there is no voiceprint to save."
+            elif not sp.get("centroid"):
                 why = "Voices can be saved right after Identify Speakers (voiceprints are not kept in transcripts)."
             elif t["seconds"] < min_s:
                 why = f"{sp['name']} spoke {t['seconds']:.0f} s; {min_s:.0f} s are needed to save a voice " \
@@ -1705,7 +2132,8 @@ class MainWindow(QMainWindow):
                          "detail": detail_text(dict(sp, id=sid)), "seconds": t["seconds"], "share": t["share"],
                          "turns": t["turns"], "can_save": not why, "why_not": why, "remember": sp.get("remember")})
         dark_ = self.editor.palette().color(self.editor.backgroundRole()).lightness() < 128
-        self.spk_panel.set_rows(rows, lib_names, min_s, dark_)
+        self.spk_panel.set_rows(rows, lib_names, min_s, dark_,
+                                from_channels=any(isinstance(sp.get("channel"), int) for sp in self.speakers.values()))
 
     def identify_speakers(self, auto=False, qitem=None, low_note=None):
         """Transcribe > Identify Speakers: find who spoke when in the worker process. True if it started."""
@@ -1840,6 +2268,8 @@ class MainWindow(QMainWindow):
                 remap[sid] = f"S{n}"
         segs = [dict(sg, spk=remap[sg["spk"]]) if sg.get("spk") else sg for sg in segs]
         self.segments = segs
+        for g in (self.coverage or {}).get("gaps") or []:  # 2.4.1: ids of channel speakers no longer apply
+            g.pop("spk", None)
         names = spk.default_names(list(remap.values()), opts.get("left_name"))
         found = res.get("speakers") or {}
         self.speakers = {}
@@ -1934,6 +2364,8 @@ class MainWindow(QMainWindow):
         self.segments = [{k: v for k, v in sg.items() if k not in ("spk", "spk_unsure")} for sg in self.segments]
         blocks = [{k: v for k, v in b.items() if k not in ("spk", "spk_unsure")} for b in self.editor.blocks()]
         self.speakers, self.speaker_run = {}, {}
+        for g in (self.coverage or {}).get("gaps") or []:
+            g.pop("spk", None)
         self.editor.speaker_names, self.editor.speaker_order = {}, []
         self.editor.set_blocks(self.attach_subs(blocks))
         self.editor.document().setModified(True)
@@ -1946,6 +2378,10 @@ class MainWindow(QMainWindow):
     def _relabel(self):
         self.editor.speaker_names = self.speaker_names()
         self.editor.refresh_labels()
+        if tc.rename(self.coverage, self.speaker_names()):  # 2.4.1: gap lines of channel speakers name them
+            for g in self.coverage["gaps"]:
+                if g.get("spk"):
+                    self.editor.update_gap(g)
         self.editor.document().setModified(True)
         self.refresh_speaker_panel()
         self.update_title()
@@ -2006,7 +2442,7 @@ class MainWindow(QMainWindow):
     def _set_block_speaker(self, block, sid):
         from .transcript import BlockData
         d = block.userData()
-        if not isinstance(d, BlockData):
+        if not isinstance(d, BlockData) or (d.gap and d.flag == "gap"):  # a "Not transcribed" line has no label
             return
         self.editor.set_block_speaker(block, sid, False)
         for p in self.shown_blocks or []:  # the segments behind the paragraph follow it
@@ -2072,6 +2508,9 @@ class MainWindow(QMainWindow):
                 p["spk"] = keep
         for b in self.editor.blocks_with_speaker(drop):
             b.userData().spk = keep
+        for g in (self.coverage or {}).get("gaps") or []:  # 2.4.1: a gap of the dropped channel speaker
+            if g.get("spk") == drop:
+                g["spk"] = keep
         gone = self.speakers.pop(drop, {})
         k = self.speakers[keep]
         if not k.get("centroid") and gone.get("centroid"):
@@ -2174,7 +2613,7 @@ class MainWindow(QMainWindow):
         names = self.speaker_names() if self.settings.get("speakers.in_exports") else {}
         for b in self.segment_blocks(self.editor.blocks()):
             t = (b.get("text") or "").strip()
-            if not t:
+            if not t or exporters.is_gap(b):  # a "Not transcribed" line is not something anyone said
                 continue
             who = names.get(b.get("spk"), "")
             if out and float(b["start"]) - out[-1]["start"] < 30 and len(out[-1]["text"]) + len(t) < 400 \
@@ -2505,8 +2944,12 @@ class MainWindow(QMainWindow):
         if not blocks:
             return
         style = self.settings.get("output.time_format")
-        text = "\r\n\r\n".join(f"[{exporters.fmt_time(b['start'], style)}] {b['text']}" for b in blocks)
-        htm = "".join(f"<p><b>[{exporters.fmt_time(b['start'], style)}]</b> {html.escape(b['text'])}</p>" for b in blocks)
+        meta = {"speakers": self.speaker_names() if self.settings.get("speakers.in_exports") else {}}
+        lines = [tc.file_note(b["gap"]) if exporters.is_gap(b) else  # 2.4.1: with the speaker's name, as exports
+                 exporters.speaker_label(b, meta, self.settings) + b["text"] for b in blocks]
+        text = "\r\n\r\n".join(f"[{exporters.fmt_time(b['start'], style)}] {t}" for b, t in zip(blocks, lines))
+        htm = "".join(f"<p><b>[{exporters.fmt_time(b['start'], style)}]</b> {html.escape(t)}</p>"
+                      for b, t in zip(blocks, lines))
         md = QMimeData()
         md.setText(text)
         md.setHtml(htm)
@@ -2541,6 +2984,8 @@ class MainWindow(QMainWindow):
         _, reps = self.settings.vocabulary((getattr(self, "job_meta", {}) or {}).get("language"))
         total = {}
         for b in blocks:
+            if exporters.is_gap(b):
+                continue
             script = postproc.script_for(b.get("lang") or (self.job_meta or {}).get("language"), self.settings)
             b["text"], lg = postproc.apply_replacements(b["text"], reps, script)
             for h, c, n in lg:
@@ -2587,7 +3032,7 @@ class MainWindow(QMainWindow):
         lang = (self.job_meta or {}).get("language")
         protect = postproc.vocabulary_terms(self.settings, lang)
         total = Counter()
-        english = [b for b in blocks if self._is_english(b)]
+        english = [b for b in blocks if self._is_english(b) and not exporters.is_gap(b)]
         for b in english:
             b["text"], ch = postproc.respell(b["text"], variant, protect)
             total.update(ch)
@@ -2682,11 +3127,13 @@ class MainWindow(QMainWindow):
             self._update_pos()
 
     def unsure_line(self, step):
-        """F7 / F8: previous / next line Whisper was unsure about (amber); selects it and plays it."""
+        """F7 / F8: previous / next line Whisper was unsure about (amber) or "Not transcribed" line (blue, 2.3.2);
+        selects it and plays it."""
         sents = self.editor.sentences()
-        flagged = [x for x in sents if x["flag"] == "check"]
+        flagged = [x for x in sents if x["flag"] in ("check", "gap")]
         if not flagged:
-            self.status_msg("No unsure lines. Only Whisper marks lines it was unsure about (amber).")
+            self.status_msg("No unsure lines or gaps. Only Whisper marks lines it was unsure about (amber); the "
+                            "transcript check marks stretches without text (Not transcribed).")
             return
         if self.player.playing:
             here = self.editor.sentence_at_time(self.player.position(), sents)
@@ -2698,14 +3145,19 @@ class MainWindow(QMainWindow):
         else:
             target = next((x for x in reversed(flagged) if x["start"] < ref - 0.05), None)
         if target is None:
-            self.status_msg("No more unsure lines " + ("after" if step > 0 else "before") + " this point.")
+            self.status_msg("No more unsure lines or gaps " + ("after" if step > 0 else "before") + " this point.")
             return
         self.tabs.setCurrentIndex(0)
         self.editor.select_sentence(target)
         self.editor.setFocus()
         k = next(i for i, x in enumerate(flagged) if x is target) + 1
-        self.status_msg(f"Unsure line {k} of {len(flagged)} at {media.fmt_clock(target['start'])} - correct it, "
-                        "F6 plays it again, F8 goes to the next.")
+        if target["flag"] == "gap":
+            self.status_msg(f"Gap {k} of {len(flagged)} at {media.fmt_clock(target['start'])} - listen, then type what "
+                            "you hear in place of the line, or Ctrl+Shift+U uses another model's text. F8 goes to the "
+                            "next.")
+        else:
+            self.status_msg(f"Unsure line {k} of {len(flagged)} at {media.fmt_clock(target['start'])} - correct it, "
+                            "F6 plays it again, F8 goes to the next.")
         if self.info:
             self.player.play(target["start"])
 
@@ -2774,6 +3226,8 @@ class MainWindow(QMainWindow):
         self.a_restart.setEnabled(bool(self.info) and not running)
         for a in (self.a_replay, self.a_prev_unsure, self.a_next_unsure):
             a.setEnabled(has_text)
+        for a in (self.a_use_gap, self.a_dismiss_gap):
+            a.setEnabled(has_text and not running and bool((self.coverage or {}).get("gaps")))
         self.a_close.setEnabled(bool(self.info) and not running)
         raw = self.tabs.currentIndex() == 1 or (self.tabs.currentWidget() is self.summary_view and
                                                 not self.summary_view.b_edit.isChecked())
@@ -2897,7 +3351,10 @@ class MainWindow(QMainWindow):
             if int(j.get("track") or 0) < self.track_combo.count():
                 self.track_combo.setCurrentIndex(int(j.get("track") or 0))
             self.segments, _ = postproc.clean_segments(j["segments"], self.settings, j.get("language"))
-            self.job_meta = {"model": j.get("model") or {}, "language": j.get("language"), "partial": True}
+            self.job_meta = {"model": j.get("model") or {}, "language": j.get("language"), "partial": True,
+                             "channels": tc.clean_plan(j.get("channels"))}
+            self._speakers_from_session({"speakers": j.get("speakers")})   # channel speakers' names (2.4.1)
+            self.levels = tc.clean_levels(j.get("levels"))
             self.stats = {"cancelled": True, "stopped_at": last, "language_detected": bool(j.get("language_detected")),
                           "duration": j.get("duration") or (self.info or {}).get("duration", 0)}
             self.raw_lines = [sg.get("raw", "") for sg in j["segments"]]

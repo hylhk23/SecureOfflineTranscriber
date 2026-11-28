@@ -156,8 +156,9 @@ def noise_filters(level):
     return list(NOISE_FILTERS.get(level or "off", []))
 
 
-def decode(path, track=0, start=0.0, duration=None, stereo="average", denoise="off"):
-    """Decode one audio track (or part of it) to 16 kHz mono float32 via a pipe (no temp file)."""
+def decode(path, track=0, start=0.0, duration=None, stereo="average", denoise="off", channels=None):
+    """Decode one audio track (or part of it) to 16 kHz mono float32 via a pipe (no temp file).
+    channels (2.3.2): [n] decodes channel n alone (each channel a speaker), [a, b] averages those channels."""
     exe = _ffmpeg_or_raise()
     cmd = [exe, "-hide_banner", "-nostdin", "-v", "error"]
     if start:
@@ -166,7 +167,10 @@ def decode(path, track=0, start=0.0, duration=None, stereo="average", denoise="o
     if duration:
         cmd += ["-t", f"{duration:.3f}"]
     filters = noise_filters(denoise)
-    if stereo == "left":
+    if channels:
+        from .channels import pan_filter
+        filters = [pan_filter(channels)] + filters
+    elif stereo == "left":
         filters = ["pan=mono|c0=c0"] + filters
     elif stereo == "right":
         filters = ["pan=mono|c0=c1"] + filters
@@ -178,6 +182,23 @@ def decode(path, track=0, start=0.0, duration=None, stereo="average", denoise="o
         detail = p.stderr.decode("utf-8", "replace").strip()[-300:]
         raise RuntimeError(f"ffmpeg could not read the file. {detail}")
     return np.frombuffer(p.stdout, dtype=np.float32).copy()
+
+
+def decode_channels(path, track, n, start=0.0, duration=10.0):
+    """Part of a track with every channel kept: float32 array (frames, n) at 16 kHz (duplicate-channel check)."""
+    exe = _ffmpeg_or_raise()
+    cmd = [exe, "-hide_banner", "-nostdin", "-v", "error"]
+    if start:
+        cmd += ["-ss", f"{start:.3f}"]
+    cmd += ["-i", path, "-map", f"0:a:{track}", "-vn", "-sn", "-dn", "-t", f"{duration:.3f}",
+            "-ac", str(int(n)), "-ar", str(SAMPLE_RATE), "-f", "f32le", "-"]
+    p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **_popen_kwargs())
+    if p.returncode != 0 and not p.stdout:
+        detail = p.stderr.decode("utf-8", "replace").strip()[-300:]
+        raise RuntimeError(f"ffmpeg could not read the file. {detail}")
+    a = np.frombuffer(p.stdout, dtype=np.float32)
+    a = a[: len(a) // int(n) * int(n)]
+    return a.reshape(-1, int(n)).copy()
 
 
 def sha256_file(path, chunk=4 << 20):

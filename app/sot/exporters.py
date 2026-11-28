@@ -8,6 +8,7 @@ import os
 import re
 
 from .postproc import has_cjk
+from .transcript_check import file_note
 
 FORMATS = {
     "txt_times": ("Text with times", ".txt"),
@@ -81,9 +82,21 @@ def header_lines(meta, with_stats):
     lines = [f"File: {meta.get('file', '')}", f"Date: {meta.get('date', '')}",
              f"Length: {fmt_time(meta.get('duration', 0))}", f"Language: {meta.get('language_name', '')}",
              f"Model: {meta.get('model', '')}"]
+    if meta.get("check_line"):  # 2.3.2: the transcript check
+        lines.append(f"Transcript check: {meta['check_line']}")
     if with_stats and meta.get("stats_line"):
         lines.append(f"Statistics: {meta['stats_line']}")
     return lines
+
+
+def is_gap(b):
+    """A "Not transcribed" line of the transcript check (2.3.2)."""
+    return b.get("flag") == "gap" and bool(b.get("gap"))
+
+
+def _gap_line(b, style, times):
+    note = file_note(b["gap"])
+    return f"[{fmt_time(b['start'], style)}] {note}" if times != "none" else note
 
 
 # ------------------------------------------------------------------ cues for subtitles
@@ -183,13 +196,19 @@ def write(fmt, path, blocks, meta, settings):
     if fmt == "txt_times":
         out = header_lines(meta, settings.get("output.stats_header")) + [""]
         for b in blocks:
-            out.append(f"[{fmt_time(b['start'], style)}] {lab(b)}{b['text']}" if times != "none" else lab(b) + b["text"])
+            if is_gap(b):
+                out.append(_gap_line(b, style, times))
+            else:
+                out.append(f"[{fmt_time(b['start'], style)}] {lab(b)}{b['text']}" if times != "none"
+                           else lab(b) + b["text"])
             out.append("")
         _write_text(path, "\n".join(out), enc)
     elif fmt == "txt_plain":
-        _write_text(path, "\n\n".join(lab(b) + b["text"] for b in blocks) + "\n", enc)
+        _write_text(path, "\n\n".join(file_note(b["gap"], fmt_time(b["start"])) if is_gap(b) else lab(b) + b["text"]
+                                       for b in blocks) + "\n", enc)
     elif fmt in ("srt", "vtt"):
-        cues = build_cues(blocks, int(settings.get("output.sub_chars")), int(settings.get("output.sub_lines")),
+        cues = build_cues([b for b in blocks if not is_gap(b)], int(settings.get("output.sub_chars")),
+                          int(settings.get("output.sub_lines")),
                           float(settings.get("output.sub_max")), float(settings.get("output.sub_min")))
         out = ["WEBVTT", ""] if fmt == "vtt" else []
         for i, c in enumerate(cues, 1):
@@ -208,20 +227,34 @@ def write(fmt, path, blocks, meta, settings):
         out = [f"# Transcript: {meta.get('file', '')}", ""]
         out += [f"- {line}" for line in header_lines(meta, settings.get("output.stats_header"))[1:]] + [""]
         for b in blocks:
-            name = speaker_name(b, meta, settings)
-            who = f"**{lab(b).strip()}** " if name else ""
-            out.append(f"**[{fmt_time(b['start'], style)}]** {who}{b['text']}" if times != "none" else who + b["text"])
+            if is_gap(b):
+                note = file_note(b["gap"])
+                out.append(f"**[{fmt_time(b['start'], style)}]** *{note}*" if times != "none" else f"*{note}*")
+            else:
+                name = speaker_name(b, meta, settings)
+                who = f"**{lab(b).strip()}** " if name else ""
+                out.append(f"**[{fmt_time(b['start'], style)}]** {who}{b['text']}" if times != "none"
+                           else who + b["text"])
             out.append("")
         _write_text(path, "\n".join(out), "utf-8")
     elif fmt == "json":
+        segs = []
+        for b in blocks:
+            if is_gap(b):
+                continue
+            row = {"start": round(b["start"], 3), "end": round(b["end"], 3), "text": b["text"],
+                   "language": b.get("lang", meta.get("language")), "check": b.get("flag") == "check"}
+            name = speaker_name(b, meta, settings)
+            if name:
+                row["speaker"] = name
+            if b.get("source"):
+                row["source"] = b["source"]  # 2.3.2: text another model heard in a gap, used by the user
+            segs.append(row)
         data = {"app": "Secure Offline Transcriber", "version": meta.get("version"), "file": meta.get("file"),
                 "media_path": meta.get("media_path"), "duration": meta.get("duration"),
                 "language": meta.get("language"), "model": meta.get("model"), "statistics": meta.get("stats", {}),
-                "segments": [dict({"start": round(b["start"], 3), "end": round(b["end"], 3), "text": b["text"],
-                                   "language": b.get("lang", meta.get("language")), "check": b.get("flag") == "check"},
-                                  **({"speaker": speaker_name(b, meta, settings)} if speaker_name(b, meta, settings)
-                                     else {}))
-                             for b in blocks]}
+                "transcript_check": meta.get("check") or {"checked": False},
+                "segments": segs}
         if any(speaker_name(b, meta, settings) for b in blocks):  # names only; never voiceprints
             data["speakers"] = [{"id": k, "name": v} for k, v in (meta.get("speakers") or {}).items()
                                 if any(b.get("spk") == k for b in blocks)]
@@ -232,7 +265,7 @@ def write(fmt, path, blocks, meta, settings):
         w = csv.writer(buf, lineterminator="\r\n")
         named = any(speaker_name(b, meta, settings) for b in blocks)
         w.writerow(["index", "start", "end", "duration", "text"] + (["speaker"] if named else []))
-        for i, b in enumerate(blocks, 1):
+        for i, b in enumerate([b for b in blocks if not is_gap(b)], 1):
             w.writerow([i, fmt_time(b["start"], "hh:mm:ss.mmm"), fmt_time(b["end"], "hh:mm:ss.mmm"),
                         f"{b['end'] - b['start']:.2f}", b["text"]] + ([speaker_name(b, meta, settings)] if named else []))
         with open(path, "w", encoding="utf-8-sig", newline="") as f:  # BOM so Excel shows Chinese
@@ -257,6 +290,8 @@ def write_docx(path, blocks, meta, settings):
     rows = [("File", meta.get("file", "")), ("Date", meta.get("date", "")),
             ("Length", fmt_time(meta.get("duration", 0))), ("Language", meta.get("language_name", "")),
             ("Model", meta.get("model", ""))]
+    if meta.get("check_line"):
+        rows.append(("Transcript check", meta["check_line"]))
     if settings.get("output.stats_header") and meta.get("stats_line"):
         rows.append(("Statistics", meta["stats_line"]))
     t = doc.add_table(rows=0, cols=2)
@@ -271,10 +306,13 @@ def write_docx(path, blocks, meta, settings):
         if settings.get("output.times") != "none":
             r = p.add_run(f"[{fmt_time(b['start'], style)}] ")
             r.bold = True
-        who = speaker_label(b, meta, settings)
-        if who:
-            p.add_run(who).bold = True
-        p.add_run(b["text"])
+        if is_gap(b):
+            p.add_run(file_note(b["gap"])).italic = True
+        else:
+            who = speaker_label(b, meta, settings)
+            if who:
+                p.add_run(who).bold = True
+            p.add_run(b["text"])
         p.paragraph_format.space_after = Pt(6)
     doc.save(path)
 

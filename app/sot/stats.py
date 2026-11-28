@@ -17,6 +17,8 @@ def line(st):
     parts.append(f"Speed {speed:.1f}× real time, {tps:.1f} tok/s")
     if st.get("model_name"):
         parts.append(f"{st['model_name']} on CPU")
+    if st.get("cov_pct") is not None:  # 2.3.2: the transcript check
+        parts.append(f"Speech-energy accounted for {st['cov_pct']:.0%}")
     return " · ".join(parts)
 
 
@@ -33,6 +35,13 @@ def audio_tooltip(st):
         out.append("Voice detection off: Whisper read the whole recording")
     elif st.get("speech_s") is not None:
         out.append(f"Speech found {fmt_clock(st.get('speech_s', 0))} of {fmt_clock(st.get('duration', 0))}")
+    if st.get("cov_pct") is not None:
+        n = int(st.get("cov_gaps") or 0)
+        out.append(f"Transcript check: {st['cov_pct']:.1%} of the speech-level audio has text; "
+                   + (f"{n} gap{'s' if n != 1 else ''} without text ({st.get('cov_missing_s', 0):.1f} s), "
+                      "marked Not transcribed" if n else "no gaps"))
+    if st.get("channels_note"):
+        out.append(st["channels_note"])
     if st.get("gap_checked_s"):
         out.append(f"Stretches without detected speech checked: {fmt_clock(st['gap_checked_s'])}, "
                    f"text found in {fmt_clock(st.get('gap_found_s', 0))}")

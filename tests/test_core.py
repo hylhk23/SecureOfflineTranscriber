@@ -348,15 +348,20 @@ def test_mac_fallback_folder(monkeypatch):
 
 
 def test_package_readmes_match_version():
-    """Both package READMEs (Windows and macOS) and the help page name this version: from 2.3.1 they are the same."""
-    from sot import VERSION
+    """The package READMEs and the help page name their version. From 2.3.1 Windows and macOS had the same version;
+    since 2.3.2 the macOS edition is frozen at MAC_VERSION by the owner (27 Nov 2026), and its build refuses to run
+    while MAC_FROZEN is set."""
+    from sot import MAC_FROZEN, MAC_VERSION, VERSION
     root = os.path.join(os.path.dirname(__file__), "..", "build")
-    for sub in ("package", "package-mac"):
+    for sub, ver in (("package", VERSION), ("package-mac", MAC_VERSION if MAC_FROZEN else VERSION)):
         text = open(os.path.join(root, sub, "README.txt"), encoding="utf-8").read()
-        assert text.startswith(f"Secure Offline Transcriber {VERSION} - portable edition"), sub
-        assert f"WHAT'S NEW IN {VERSION}" in text, sub
+        assert text.startswith(f"Secure Offline Transcriber {ver} - portable edition"), sub
+        assert f"WHAT'S NEW IN {ver}" in text, sub
     page = open(os.path.join(os.path.dirname(__file__), "..", "app", "docs", "HELP.html"), encoding="utf-8").read()
     assert f"<h1>Secure Offline Transcriber {VERSION}</h1>" in page
+    if MAC_FROZEN:
+        src = open(os.path.join(root, "build_mac.py"), encoding="utf-8").read()
+        assert "if MAC_FROZEN and not a.allow_frozen:" in src
 
 
 # ---------------------------------------------------------------- 2.3.0: AI summary

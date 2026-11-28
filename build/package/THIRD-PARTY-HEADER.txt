@@ -15,6 +15,15 @@ Qt 6 (inside PySide6) - GNU LGPL version 3. Qt's libraries are separate DLL file
   python\Lib\site-packages\PySide6 and may be replaced by the user with compatible builds;
   Qt source code: https://download.qt.io/official_releases/qt/
 
+CODE FROM OTHER PROJECTS IN THE PROGRAM'S SOURCE (app\sot)
+---------------------------------------------------------
+nbtranscribe 3.0.1 (https://github.com/ghthbl/nbtranscribe) - Apache License 2.0.
+  app\sot\coverage.py, the measuring part of the transcript check, is taken from
+  nbtranscribe's src/nbtranscribe/pipeline/coverage.py. Changed by Neo Time Consulting:
+  only its two imports of nbtranscribe's own modules (marked in the file). The licence
+  text is at the end of this file. The duplicate-channel check (app\sot\channels.py)
+  follows nbtranscribe's idea and is written for this program.
+
 LIBRARIES FOR THE AI SUMMARY (llamacpp FOLDER)
 ----------------------------------------------
 llama.cpp and ggml, release b12000, by the ggml authors - MIT licence

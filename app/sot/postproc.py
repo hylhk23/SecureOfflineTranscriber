@@ -225,13 +225,16 @@ def join_text(a, b):
     return a + " " + b
 
 
-def paragraphs(segs, pause=2.0, max_chars=600):
+def paragraphs(segs, pause=2.0, max_chars=600, breaks=()):
     """Group segments into paragraphs at pauses or length (Options > Output), and (2.4.0) where the speaker
-    changes; a paragraph takes its segments' speaker ("spk") and is marked unsure if any of them is."""
+    changes; a paragraph takes its segments' speaker ("spk") and is marked unsure if any of them is. A new
+    paragraph also starts at each time in breaks, where a "Not transcribed" line goes (2.4.1)."""
     paras = []
+    breaks = sorted(float(b) for b in breaks or ())
     for i, s in enumerate(segs):
-        if paras and s["start"] - paras[-1]["end"] < pause and len(paras[-1]["text"]) + len(s["text"]) <= max_chars \
-                and s.get("spk") == paras[-1].get("spk"):
+        cut = paras and any(paras[-1]["end"] - 0.5 <= b <= s["start"] + 0.5 for b in breaks)
+        if paras and not cut and s["start"] - paras[-1]["end"] < pause \
+                and len(paras[-1]["text"]) + len(s["text"]) <= max_chars and s.get("spk") == paras[-1].get("spk"):
             p = paras[-1]
             p["text"] = join_text(p["text"], s["text"])
             p["end"] = s["end"]
