@@ -112,7 +112,6 @@ DEFAULTS = {
     "advanced.repeat_limit": 3,
     "advanced.compute_type": "int8",       # int8 / int8_float32 / float32
     "advanced.keep_loaded": True,
-    "advanced.priority": "normal",
     "advanced.offline": False,             # turned on automatically once a model is installed
     "advanced.offline_auto_done": False,
     "advanced.proxy": "system",
@@ -124,11 +123,12 @@ DEFAULTS = {
     "summary.length": "standard",          # brief / standard / detailed
     "summary.sections": ["overview", "key_points", "decisions", "actions", "questions"],
     "summary.times": True,                 # [hh:mm:ss] after each point, clickable
+    "summary.topics": True,                # 2.4.2: "Discussion by topic" for recordings of 30 minutes or more
     "summary.instructions": "",
     "summary.save_file": True,             # save {name}_summary.md with the auto-saved transcript
     "summary.temperature": 0.3,
     "summary.context": 0,                  # tokens; 0 = Automatic (8192 below 12 GB of memory, else 16384)
-    "summary.max_tokens": 0,               # 0 = follow Length
+    "summary.max_tokens": 0,               # 0 = automatic (follows Length and the recording's length); up to 8192
     "summary.threads": 0,                  # 0 = all cores
     "summary.keep_loaded": False,
     "summary.background": False,
@@ -159,7 +159,7 @@ GROUPS = {
               "advanced.dedupe_channels", "advanced.noise_reduction", "advanced.noise_in_player"],
     "Transcript check": ["advanced.coverage_check", "advanced.coverage_min_s", "advanced.coverage_retry"],
     "Invented-text filter": ["advanced.filter_known", "advanced.filter_list", "advanced.repeat_limit"],
-    "Performance": ["advanced.compute_type", "advanced.keep_loaded", "advanced.priority"],
+    "Performance": ["advanced.compute_type", "advanced.keep_loaded"],
     "Network": ["advanced.offline", "advanced.proxy"],
 }
 
@@ -203,6 +203,8 @@ class Settings:
         self.apply_dict(stored.get("values", stored))
 
     def apply_dict(self, stored):
+        if stored.get("advanced.priority") == "below":  # 2.4.1's second priority setting is now General's tick
+            self.values["general.background_priority"] = True
         if stored.get("transcription.per_language") == OLD_PER_LANGUAGE:
             stored = dict(stored)  # 2.1.0 saved its built-in order; follow the model list instead
             stored["transcription.per_language"] = {}

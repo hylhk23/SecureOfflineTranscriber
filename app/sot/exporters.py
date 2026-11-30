@@ -22,6 +22,12 @@ FORMATS = {
 }
 
 
+def format_ext(ext):
+    """The extension shown next to a format's name: ".txt" for both ".txt" and "_plain.txt" (2.4.2: os.path.splitext
+    gives "" for a name that starts with a dot, so the ticks used to read "Text with times ()")."""
+    return "." + ext.rsplit(".", 1)[-1] if "." in ext else ext
+
+
 def fmt_time(t, style="hh:mm:ss"):
     t = max(0.0, float(t))
     h, m, s = int(t // 3600), int(t % 3600 // 60), t % 60

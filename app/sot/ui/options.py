@@ -17,8 +17,8 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComb
                                QScrollArea, QSpinBox, QStyle, QTableWidget, QTableWidgetItem, QTabWidget,
                                QVBoxLayout, QWidget)
 
-from .. import paths, spelling, system
-from ..exporters import FORMATS, base_name
+from .. import paths, spelling, system, themes
+from ..exporters import FORMATS, base_name, format_ext
 from ..modelmgr import KIND_LABEL, LANG_NAMES, copy_tree, free_disk, human_size
 from ..postproc import apply_replacements, automatic_spelling_text, convert_script, script_for
 from ..settings import DEFAULTS, GROUPS, Settings
@@ -107,20 +107,20 @@ def button(text, slot, tip=""):
 # Warning text colour: at least 5.4:1 contrast on the light (#f0f0f0, white) and dark (#1e1e1e to #353535) window
 # backgrounds, also under protan and deutan simulation, so it stays readable with red/green colour weakness.
 # The meaning never rests on the colour alone: the text says it, in bold, next to a warning icon.
-WARN_LIGHT, WARN_DARK = "#b00020", "#ff9e9e"
+WARN_LIGHT, WARN_DARK = themes.LIGHT["warn"], themes.DARK["warn"]
 
 
 # Caution text colour (amber: "Update available", a hotword count near its limit): at least 5.2:1 on the same
 # backgrounds, also under protan and deutan simulation; the words say what it means.
-CAUTION_LIGHT, CAUTION_DARK = "#8a5000", "#ffb44a"
+CAUTION_LIGHT, CAUTION_DARK = themes.LIGHT["caution"], themes.DARK["caution"]
 
 
 def warn_colour(widget):
-    return WARN_DARK if widget.palette().color(QPalette.Window).lightness() < 128 else WARN_LIGHT
+    return themes.colour("warn", widget.palette().color(QPalette.Window).lightness() < 128)
 
 
 def caution_colour(widget):
-    return CAUTION_DARK if widget.palette().color(QPalette.Window).lightness() < 128 else CAUTION_LIGHT
+    return themes.colour("caution", widget.palette().color(QPalette.Window).lightness() < 128)
 
 
 def warn_html(widget, text):
@@ -409,7 +409,8 @@ class GeneralTab(QWidget):
         f.addRow("Default output folder:", path_row(self.out, button("Browse…", self.browse_out)))
         self.next_to = QCheckBox("Save next to the media file instead")
         f.addRow("", self.next_to)
-        self.theme = combo([("system", "Follow Windows"), ("light", "Light"), ("dark", "Dark")])
+        self.theme = combo(themes.CHOICES, tip="Follow Windows, Light and Dark use Windows' own look. The three "
+                           "low-glare themes use softer backgrounds and text, for long proofreading sessions.")
         f.addRow("Theme:", self.theme)
         self.font = QSpinBox()
         self.font.setRange(9, 20)
@@ -421,7 +422,8 @@ class GeneralTab(QWidget):
             ("general.remember_recent", "Remember recent files", "Turning this off also clears the list."),
             ("general.open_last", "Open the last file at start-up", ""),
             ("general.keep_awake", "Keep the PC awake during a job", "Stops Windows from sleeping while a file is transcribed."),
-            ("general.background_priority", "Background priority during a job", "Lets you keep working while a long file runs."),
+            ("general.background_priority", "Background priority during a job", "Lets you keep working while a long "
+             "file runs: transcription, speaker identification and the AI summary run at below-normal priority."),
             ("general.notify", "Notify when a job finishes", "A Windows notification when the window is minimised."),
             ("general.ask_unsaved", "Ask before closing with unsaved edits", "")]:
             cb = QCheckBox(text)
@@ -1322,7 +1324,7 @@ class OutputTab(QWidget):
         fg.setContentsMargins(0, 0, 0, 0)
         self.formats = {}
         for i, (k, (label, ext)) in enumerate(FORMATS.items()):
-            cb = QCheckBox(f"{label} ({os.path.splitext(ext)[1]})")
+            cb = QCheckBox(f"{label} ({format_ext(ext)})")
             self.formats[k] = cb
             fg.addWidget(cb, i // 4, i % 4)
         f.addRow("Default export formats:", fw)
@@ -1497,7 +1499,6 @@ META = {
     "advanced.repeat_limit": ("Drop a phrase repeated more than N times in a row", "int", (2, 10), ""),
     "advanced.compute_type": ("Compute type", "choice", [("int8", "int8"), ("int8_float32", "int8 + float32"), ("float32", "float32")], "Whisper only. int8 is fastest; float32 uses twice the memory. Reloads the model."),
     "advanced.keep_loaded": ("Keep the model loaded between files", "bool", None, ""),
-    "advanced.priority": ("Process priority during a job", "choice", [("normal", "Normal"), ("below", "Below normal")], ""),
     "advanced.offline": ("Offline mode", "bool", None, "Blocks every network call (same as the Options menu tick)."),
     "advanced.proxy": ("Proxy", "choice", [("system", "System"), ("none", "None")], "Used only for model downloads."),
 }
@@ -1752,8 +1753,9 @@ class SummaryTab(QWidget):
         self.language = combo(SUMMARY_LANGS, tip="Same as the transcript: English and French stay so; Cantonese and "
                               "Mandarin are summarised in written Chinese, in the script chosen in Options > Transcription.")
         f.addRow("Summary language:", self.language)
-        self.length = combo(SUMMARY_LENGTHS, tip="Brief: 2-3 sentences and up to 5 points per section. Standard: a "
-                            "paragraph and up to 8. Detailed: two paragraphs and up to 15.")
+        self.length = combo(SUMMARY_LENGTHS, tip="The number of key points grows with the recording: Brief about one "
+                            "per 20 minutes (5-10), Standard one per 6 minutes (8-30), Detailed one per 3 minutes "
+                            "(15-60). Decisions, action items and open questions list every one found.")
         f.addRow("Length:", self.length)
         sw = QWidget()
         sh = QHBoxLayout(sw)
@@ -1765,6 +1767,10 @@ class SummaryTab(QWidget):
             sh.addWidget(cb)
         sh.addStretch(1)
         f.addRow("Sections:", sw)
+        self.topics = check("Discussion by topic, for recordings of 30 minutes or more (every topic in time order, "
+                            "like minutes)", True, "Long recordings are read in parts of about 15 minutes; this adds "
+                            "each part's topics, with their times, after the other sections.")
+        f.addRow("", self.topics)
         self.times = check("Add the time of each point, e.g. [00:12:40] (click it in the tab to hear that part)", True)
         f.addRow("", self.times)
         self.instructions = QPlainTextEdit()
@@ -1785,14 +1791,15 @@ class SummaryTab(QWidget):
                                     "more likely to add things that were not said.")
         self.context = combo([(k, t) for k, t in SUMMARY_CONTEXTS],
                              tip="How much text the model reads at once. Automatic: 8,192 tokens below 12 GB of "
-                                 "memory, else 16,384 (about 45 minutes and 90 minutes of speech). Longer meetings are "
-                                 "read in parts. Larger needs more memory.")
+                                 "memory, else 16,384. Recordings of 30 minutes or more are read in parts of about "
+                                 "15 minutes whatever the size; a larger context needs more memory.")
         self.max_tokens = QSpinBox()
-        self.max_tokens.setRange(0, 4096)
+        self.max_tokens.setRange(0, 8192)
         self.max_tokens.setSingleStep(128)
         self.max_tokens.setSpecialValueText("Follow Length")
         self.max_tokens.setToolTip("Longest summary the model may write, in tokens (a token is about 3/4 of an "
-                                   "English word or one Chinese character).")
+                                   "English word or one Chinese character). A higher value also asks for more key "
+                                   "points.")
         self.threads = QSpinBox()
         self.threads.setRange(0, 32)
         self.threads.setSpecialValueText("Auto (all cores)")
@@ -1886,6 +1893,7 @@ class SummaryTab(QWidget):
         for k, cb in self.sections.items():
             cb.setChecked(k in (s.get("summary.sections") or []))
         self.times.setChecked(bool(s.get("summary.times")))
+        self.topics.setChecked(bool(s.get("summary.topics")))
         self.instructions.setPlainText(s.get("summary.instructions") or "")
         self.temperature.setValue(float(s.get("summary.temperature")))
         self.context.setCurrentIndex(max(0, self.context.findData(int(s.get("summary.context")))))
@@ -1907,6 +1915,7 @@ class SummaryTab(QWidget):
         s.set("summary.length", self.length.currentData())
         s.set("summary.sections", [k for k, _ in SUMMARY_SECTIONS if self.sections[k].isChecked()])
         s.set("summary.times", self.times.isChecked())
+        s.set("summary.topics", self.topics.isChecked())
         s.set("summary.instructions", self.instructions.toPlainText().strip())
         s.set("summary.temperature", round(self.temperature.value(), 1))
         s.set("summary.context", int(self.context.currentData()))
@@ -1917,7 +1926,8 @@ class SummaryTab(QWidget):
         s.set("summary.gpu", self.gpu.isChecked())
 
     def _enable_widgets(self, on):
-        for w in (self.auto, self.save_file, self.model, self.language, self.length, self.times, self.instructions,
+        for w in (self.auto, self.save_file, self.model, self.language, self.length, self.times, self.topics,
+                  self.instructions,
                   self.temperature, self.context, self.max_tokens, self.threads, self.keep_loaded, self.background,
                   *self.sections.values()):
             w.setEnabled(on)

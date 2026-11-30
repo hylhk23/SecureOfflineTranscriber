@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QFile
 from .. import APP_NAME, APP_TITLE, SESSION_EXT, VERSION, audioproc, exporters, media, paths, postproc, session, stats, system
 from .. import channels as chmod
 from .. import speakers as spk
-from .. import spelling, voicelib
+from .. import spelling, themes, voicelib
 from .. import summary as summ
 from .. import transcript_check as tc
 from ..modelmgr import LANG_NAMES, human_size, ram_gb
@@ -29,7 +29,7 @@ from ..settings import DEFAULTS
 from .dialogs import (AboutDialog, ExportDialog, FindReplaceDialog, FirstRunDialog, LicenceDialog, ReportDialog,
                       ShortcutsDialog, file_properties_text, parse_time)
 from .options import HOTWORD_LIMIT, LANGS, OptionsDialog, run_with_progress
-from . import contrast
+from . import contrast, fieldguard, theming
 from .player import Player
 from .speakerui import (DEFAULT_NAME, ConsentDialog, IdentifyDialog, SpeakersPanel, VoiceLibraryDialog,
                         detail_text, split_default)
@@ -50,6 +50,7 @@ class MainWindow(QMainWindow):
     def __init__(self, settings, manager, worker, icon_path):
         super().__init__()
         contrast.keep_placeholder_readable(QApplication.instance())  # secondary text at 4.5:1 or more
+        fieldguard.install(QApplication.instance())  # 2.4.2: a field takes the mouse wheel only after a click
         self.settings = settings
         self.manager = manager
         self.worker = worker
@@ -504,7 +505,10 @@ class MainWindow(QMainWindow):
         if bool(self.windowFlags() & Qt.WindowStaysOnTopHint) != top:
             self.setWindowFlag(Qt.WindowStaysOnTopHint, top)
             self.show()
-        apply_theme(s.get("general.theme"))
+        if themes.normal(s.get("general.theme")) != themes.current() or not getattr(self, "_theme_set", False):
+            apply_theme(s.get("general.theme"))
+            self._theme_set = True
+            self.editor.recolour()  # tints, links and markers in the new theme's colours
         self.editor.label_style = s.get("speakers.label_style")
         if self.speakers:
             self.editor.refresh_labels()
@@ -969,8 +973,7 @@ class MainWindow(QMainWindow):
                "lid": self.model_dict(lid) if lid and lang == "auto" else None,
                "candidates": cands, "settings": dict(self.settings.values), "hotwords": hot,
                "hotwords_scope": scope,
-               "background": bool(self.settings.get("general.background_priority") or
-                                  self.settings.get("advanced.priority") == "below"),
+               "background": bool(self.settings.get("general.background_priority")),
                "keep_loaded": bool(self.settings.get("advanced.keep_loaded"))}
         if len(words) > HOTWORD_LIMIT:
             self.raw_lines.append(f"Hotwords cut to about {HOTWORD_LIMIT} words; not used: "
@@ -1020,8 +1023,7 @@ class MainWindow(QMainWindow):
                "channels": jm.get("channels") or {"mode": "normal", "notes": [], "warn": ""},
                "model": model, "lid": None, "candidates": {}, "settings": dict(self.settings.values),
                "hotwords": hot, "hotwords_scope": scope, "start_at": resume_at,
-               "background": bool(self.settings.get("general.background_priority") or
-                                  self.settings.get("advanced.priority") == "below"),
+               "background": bool(self.settings.get("general.background_priority")),
                "keep_loaded": bool(self.settings.get("advanced.keep_loaded"))}
         modified = self.editor.document().isModified()
         self.resume = {"segments": [dict(x) for x in self.segments], "shown": [dict(b) for b in self.shown_blocks],
@@ -1347,6 +1349,8 @@ class MainWindow(QMainWindow):
                 and not (q and self.stop_all):
             if self.start_summary(auto=True, qitem=q):
                 if q:
+                    gaps = self._open_gaps()
+                    gap_part = f" \u00b7 {gaps} gap{'s' if gaps != 1 else ''}" if gaps else ""
                     q["status"] = "Done" + gap_part + (" · little speech found" if low_note else "") + \
                         " · writing summary"
                     self._queue_status(q)
@@ -1431,8 +1435,7 @@ class MainWindow(QMainWindow):
                "model": model, "settings": dict(self.settings.values), "hotwords": hot, "hotwords_scope": scope,
                "gaps": gaps, "channels": (self.job_meta or {}).get("channels"),
                "unload_first": (not second) and ram_gb()[0] < 12,
-               "background": bool(self.settings.get("general.background_priority") or
-                                  self.settings.get("advanced.priority") == "below"),
+               "background": bool(self.settings.get("general.background_priority")),
                "keep_loaded": bool(self.settings.get("advanced.keep_loaded"))}
         j.update(phase="gaps", gap_model=model, gap_label=label, gap_total=len(gaps), gap_found=0, gap_none=0,
                  gap_t0=time.perf_counter())
@@ -2169,7 +2172,8 @@ class MainWindow(QMainWindow):
                "duration": self.info["duration"], "seg_model": self.manager.spk_file(seg),
                "emb_model": self.manager.spk_file(emb), "threads": int(self.settings.get("speakers.threads")),
                "num_speakers": opts["count"], "threshold": float(self.settings.get("speakers.threshold")),
-               "split": opts["split"], "items": [[float(sg["start"]), float(sg["end"])] for sg in self.segments]}
+               "split": opts["split"], "items": [[float(sg["start"]), float(sg["end"])] for sg in self.segments],
+               "background": bool(self.settings.get("general.background_priority"))}
         self.spjob = {"opts": opts, "qitem": qitem, "low_note": low_note, "auto": auto, "t0": time.perf_counter(),
                       "seg": seg, "emb": emb, "result": None, "problems": problems}
         self.editor.setReadOnly(True)
@@ -2600,7 +2604,9 @@ class MainWindow(QMainWindow):
                 "sections": [x for x in s.get("summary.sections") if x in summ.SECTIONS] or list(summ.SECTIONS),
                 "times": bool(s.get("summary.times")), "instructions": s.get("summary.instructions") or "",
                 "temperature": float(s.get("summary.temperature")),
-                "max_tokens": int(s.get("summary.max_tokens")) or summ.LENGTHS[length]["tokens"],
+                "max_tokens": int(s.get("summary.max_tokens") or 0),  # 0: sized by the length of the recording
+                "topics": bool(s.get("summary.topics")),
+                "duration_s": float(info.get("duration") or 0),
                 "file": os.path.basename(info.get("path", "")) or "the recording",
                 "speakers": bool(self.speakers) and bool(s.get("speakers.in_exports")),
                 "duration_text": media.fmt_clock(info.get("duration") or 0),
@@ -3401,8 +3407,5 @@ class MainWindow(QMainWindow):
 
 
 def apply_theme(theme):
-    app = QApplication.instance()
-    hints = app.styleHints()
-    if hasattr(hints, "setColorScheme"):  # Qt 6.8+
-        hints.setColorScheme({"light": Qt.ColorScheme.Light, "dark": Qt.ColorScheme.Dark}.get(
-            theme, Qt.ColorScheme.Unknown))
+    """Follow Windows, Light, Dark, or a low-glare theme (2.4.2): see sot.ui.theming."""
+    theming.apply(theme, QApplication.instance())

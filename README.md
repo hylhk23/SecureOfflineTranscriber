@@ -13,7 +13,9 @@
 
 A speech-to-text program for **Windows and macOS** that turns recorded meetings, interviews and calls into time-stamped transcripts in **English, French, Cantonese and Mandarin**, using speech models that run on your own computer, and can write a short AI summary of each one, also on your computer. Portable: unzip and run, no installation and no admin rights.
 
-**Download: [latest release](https://github.com/hylhk23/SecureOfflineTranscriber/releases/latest)** for Windows 11 or 10, 64-bit (version 2.4.1) · Mac: [version 2.3.1](https://github.com/hylhk23/SecureOfflineTranscriber/releases/tag/v2.3.1) for macOS 14 or later on Apple silicon (M1 or newer) · Free for personal use; use at work needs a commercial licence ([details](#licence-free-for-personal-use-licence-for-work))
+**Download: [latest release](https://github.com/hylhk23/SecureOfflineTranscriber/releases/latest)** for Windows 11 or 10, 64-bit (version 2.4.2) · Mac: [version 2.3.1](https://github.com/hylhk23/SecureOfflineTranscriber/releases/tag/v2.3.1) for macOS 14 or later on Apple silicon (M1 or newer) · Free for personal use; use at work needs a commercial licence ([details](#licence-free-for-personal-use-licence-for-work))
+
+**New in 2.4.2 (Windows)**: **AI summaries of long meetings that keep every point**. The number of key points grows with the recording (about 20 for a 2-hour meeting with *Standard*); recordings of 30 minutes or more are read in 15-minute parts, every decision, action item and open question from every part is kept, and a *Discussion by topic* section lists every topic in time order, like minutes. The footer says how well the points cover the meeting. Also: three **low-glare themes** (Warm paper, Soft green, Soft dark) for long proofreading sessions, fields that change with the mouse wheel **only after you click them**, one background-priority setting for every job, and a help page that explains every choice of every setting.
 
 **New in 2.4.1 (Windows)**: **who said what**. *Transcribe > Identify Speakers* finds the speakers on your computer and starts each paragraph with their name; type a name once in the Speakers panel, and, with each person's agreement, a voice library names them in later recordings. For call recorders that keep each person on their own channel, *each channel is a speaker* gives the same labels with no speaker model, and channels that carry the same audio are transcribed once. A **transcript check** marks stretches where the recording is loud enough to be speech but the transcript has no text as *Not transcribed* lines you can listen to, and another installed model offers what it heard there. And **licence files**: free for personal use; use at work needs a commercial licence, a small `.key` file in the program folder. The Mac edition stays at 2.3.1 for now.
 
@@ -37,9 +39,10 @@ Open a recording (WAV, MP3, M4A, MP4, MKV and most other audio and video files),
 | **Names spelled right** | Takes the names from your agenda, attendee list or e-mail and gives them to Whisper as hotwords |
 | **Ready for minutes and subtitles** | Text with times, plain text, Word, SRT and WebVTT subtitles, Markdown, JSON and CSV |
 | **Who said what (optional)** | Speaker names at the start of each paragraph: found by a small speaker model on your computer, or taken from the channels of a call recording; names typed once, and a voice library (with consent) that names people in later recordings |
-| **AI summary (optional)** | Summary, key points, decisions, action items and open questions, each point with its time, written by a small language model on your computer |
+| **AI summary (optional)** | Summary, key points, decisions, action items and open questions, each point with its time, written by a small language model on your computer; long meetings keep every decision and task, with a topic-by-topic record |
+| **Easy on the eyes** | Three low-glare themes (Warm paper, Soft green, Soft dark) with softer backgrounds and text, readable with red/green colour-vision deficiency |
 | **Your country's spelling** | English in American, British, Canadian, Australian or Hong Kong spelling, chosen from your computer's country or region |
-| **Windows and Mac** | Unzip and run: `run.bat` on Windows (version 2.4.1), `run.command` on a Mac with Apple silicon (version 2.3.1). No installer, no admin rights |
+| **Windows and Mac** | Unzip and run: `run.bat` on Windows (version 2.4.2), `run.command` on a Mac with Apple silicon (version 2.3.1). No installer, no admin rights |
 
 > **Free for personal use, with no ads, no account and no subscription.** If Secure Offline Transcriber saves you an afternoon of typing up a recording, consider buying me a coffee. It keeps the project going.
 >

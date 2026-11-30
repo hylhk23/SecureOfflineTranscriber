@@ -472,7 +472,7 @@ def test_summary_single_pass_and_parts():
     m2 = _FakeModel(n_ctx=2048)
     text, st = summary.run(m2, blocks, _opts(), lambda *e: events.append(e), threading.Event())
     assert st["parts"] > 1 and len(m2.prompts) > st["parts"]
-    assert "part 1 of" in m2.prompts[0] and "notes on consecutive parts" in m2.prompts[-1]
+    assert "part 1 of" in m2.prompts[0] and "Below are notes on the topics" in m2.prompts[-1]
     assert ("stage", "Writing the summary") in events
 
 

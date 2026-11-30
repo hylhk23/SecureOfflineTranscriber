@@ -44,6 +44,7 @@ def worker_main(cmd_q, evt_q, cancel, data_folder):
         try:
             if job.get("type") == "speakers":
                 from . import diarize
+                _priority(job)  # 2.4.2: speaker identification follows the background-priority setting too
                 engines.clear()  # free the speech model's memory first
                 result = diarize.run(job, emit, cancel)
                 emit("speakers", result)
@@ -77,14 +78,10 @@ def _engine(engines, model, threads, compute, language="auto"):
 
 
 def _priority(job):
-    if job.get("background") and os.name == "nt":
-        import ctypes
-        ctypes.windll.kernel32.SetPriorityClass(ctypes.windll.kernel32.GetCurrentProcess(), 0x4000)
-    elif job.get("background"):
-        try:
-            os.nice(10)  # macOS / Linux: below normal priority
-        except OSError:
-            pass
+    """Below normal for a background job, normal otherwise, set again for every job (2.4.2: a later job without
+    background priority used to stay at the lower priority until the program restarted)."""
+    from . import system
+    system.set_job_priority(bool(job.get("background")))
 
 
 def channel_plan(job, s, emit):

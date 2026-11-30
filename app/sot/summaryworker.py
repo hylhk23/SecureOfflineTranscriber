@@ -7,7 +7,6 @@ Worker -> main: ("stage", text), ("progress", fraction), ("text", new_text), ("m
                 ("done", text, stats), ("cancelled",), ("error", message)."""
 import logging
 import multiprocessing as mp
-import os
 import queue
 import time
 import traceback
@@ -40,8 +39,8 @@ def summary_main(cmd_q, evt_q, cancel, data_folder):
         job = msg[1]
         cancel.clear()
         try:
-            if job.get("background"):
-                _lower_priority()
+            from . import system
+            system.set_job_priority(bool(job.get("background")))  # set for every summary (2.4.2)
             from . import llm, summary
             key = (job["model_path"], int(job["context"]), int(job["threads"]), bool(job.get("gpu")))
             if loaded["key"] != key:
@@ -70,17 +69,6 @@ def summary_main(cmd_q, evt_q, cancel, data_folder):
                 emit("error", f"{ex}")
         if not job.get("keep_loaded"):
             unload()
-
-
-def _lower_priority():
-    if os.name == "nt":
-        import ctypes
-        ctypes.windll.kernel32.SetPriorityClass(ctypes.windll.kernel32.GetCurrentProcess(), 0x4000)
-    else:
-        try:
-            os.nice(10)
-        except OSError:
-            pass
 
 
 class SummaryWorker:

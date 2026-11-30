@@ -252,9 +252,11 @@ def talk_stats(items):
 
 
 def marker(index):
-    """(shape, light colour, dark colour) of the n-th speaker (0-based)."""
+    """(shape, light colour, dark colour) of the n-th speaker (0-based); a low-glare theme may use its own colours
+    (sot.themes, 2.4.2)."""
+    from . import themes
     i = index % len(SHAPES)
-    return SHAPES[i], COLOURS_LIGHT[i], COLOURS_DARK[i]
+    return SHAPES[i], themes.markers(False)[i % len(COLOURS_LIGHT)], themes.markers(True)[i % len(COLOURS_DARK)]
 
 
 def label(name, style="colon"):

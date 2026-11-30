@@ -215,6 +215,30 @@ def privacy_report(settings):
 _caffeinate = None  # macOS: the caffeinate process that keeps the Mac awake
 
 
+_PRIORITY = {"below": False}
+BELOW_NORMAL_PRIORITY_CLASS, NORMAL_PRIORITY_CLASS = 0x4000, 0x20
+
+
+def set_job_priority(background):
+    """Set this process's priority for the next job (2.4.2): below normal for a background job, normal otherwise.
+    Called at the start of every job, so turning the setting off takes effect at the next one. Windows can go back
+    to normal at once. macOS and Linux cannot raise a priority again without extra rights: once lowered (nice 10),
+    the process stays lower until the program restarts, and this returns False to say so."""
+    if os.name == "nt":
+        import ctypes
+        k = ctypes.windll.kernel32
+        k.SetPriorityClass(k.GetCurrentProcess(), BELOW_NORMAL_PRIORITY_CLASS if background else NORMAL_PRIORITY_CLASS)
+        _PRIORITY["below"] = bool(background)
+        return True
+    if background and not _PRIORITY["below"]:
+        try:
+            os.nice(10)
+            _PRIORITY["below"] = True
+        except OSError:
+            return False
+    return bool(background) == _PRIORITY["below"]
+
+
 def keep_awake(on):
     global _caffeinate
     if IS_MAC:

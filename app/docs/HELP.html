@@ -34,13 +34,14 @@ td.v { white-space:nowrap; }
 </style>
 </head>
 <body>
-<header><div><h1>Secure Offline Transcriber 2.4.1</h1>
+<header><div><h1>Secure Offline Transcriber 2.4.2</h1>
 <p class="sub">Time-stamped transcripts of recorded audio and video, made entirely on this PC. English, French, Cantonese and Mandarin. Optional AI summary and speaker identification, also done on this PC.</p></div></header>
 <nav>
 <b>Using the program</b>
 <a href="#start">Getting started</a><a href="#transcribe">Transcribe</a><a href="#resume">Stop and resume</a><a href="#proofread">Proofread</a>
 <a href="#check">Transcript check</a><a href="#channels">Channels and speakers</a>
 <a href="#names">Names from documents</a><a href="#spelling">English spelling</a><a href="#noise">Noisy recordings</a><a href="#save">Save and export</a><a href="#summary">AI summary</a><a href="#speakers">Speakers</a><a href="#models">Models</a>
+<a href="#fields">Changing a field</a><a href="#themes">Low-glare themes</a>
 <a href="#privacy">Privacy</a><a href="#licence">Licence</a><a href="#choose">Which settings to change</a>
 <b>Reference</b>
 <a href="#menu-file">File menu</a><a href="#menu-edit">Edit menu</a><a href="#menu-transcribe">Transcribe menu</a><a href="#menu-options">Options menu</a><a href="#menu-help">Help menu</a>
@@ -66,7 +67,7 @@ already keep models somewhere, for example the <code>local_whisper</code> folder
 </ol>
 <p>The window has three parts: <strong>Media input</strong> at the top (file, Transcribe button, queue, player), the
 <strong>Transcript</strong> and <strong>Raw output</strong> tabs in the middle, and the status line and statistics bar at the bottom. The title
-bar shows the program name and version, for example <em>Secure Offline Transcriber (2.3.1)</em>, and the progress while a job runs.</p>
+bar shows the program name and its version, and the progress while a job runs.</p>
 
 <h2 id="transcribe">Transcribe a recording</h2>
 <ol>
@@ -198,7 +199,9 @@ expect. Instead of typing them, take them from the meeting's paperwork:</p>
 <li>The dialog lists the people, organisations and special terms found, with how often each appears and why it was picked
 (attendee list column, e-mail sender, capitalised name, special spelling). Suggested ones are ticked; untick anything that is not a
 name, double-click to correct a spelling.</li>
-<li>Choose the vocabulary set (or a new one, for example "Annual conference 2026"), then <em>Add to vocabulary</em>.</li>
+<li>Choose the vocabulary set (or a new one, for example "Annual conference 2026"). Tick <em>Put these names first</em> so this
+meeting's names are among the about 100 words Whisper uses, and <em>Use this set for the next transcriptions</em> to make the set
+active. Then <em>Add to vocabulary</em>.</li>
 </ol>
 <div class="note">Hotwords help Whisper only. A set's hotwords are used up to about 100 words; names further down are not used, so keep
 the names of the coming meeting first and remove old ones. Too many unusual hotwords can make Whisper insert them where they were not
@@ -305,9 +308,18 @@ checked by SHA-256.</p>
 minute to a minute with the small models and about 2 minutes with the 4B models; a one-hour meeting takes proportionally longer,
 so with a 4B model on a slow laptop expect tens of minutes. The status line and the tab show the progress, and <em>Stop</em> ends
 it at any time without touching the transcript.</p>
-<p><strong>Long meetings</strong> that do not fit in the <a href="#set-summary.context">context size</a> are read in parts: the model
-writes notes on each part, then the summary from the notes. This works for meetings of any length but loses a little detail, and
-small models make more mistakes when combining notes; the 4B models and a larger context help.</p>
+<p><strong>How long the summary is.</strong> The number of key points grows with the recording: with <em>Standard</em>, about
+one point for every 6 minutes (at least 8, at most 30), so a 2-hour meeting gets about 20; <em>Brief</em> about one per 20 minutes,
+<em>Detailed</em> about one per 3 minutes. Decisions, action items and open questions list every one the model finds.</p>
+<p><strong>Long meetings</strong> (30 minutes or more) are read in parts of about 15 minutes. The model writes notes on each part
+under the same headings: topics, decisions, action items, open questions. The program keeps every decision, action item and open
+question from all parts, in time order, and merges the ones said twice. The model then writes the summary paragraph and the key
+points from the parts' topics, and the program adds <strong>Discussion by topic</strong>: every topic in time order, with its
+time and what was said about it, like minutes.</p>
+<p><strong>Every part of the meeting is checked.</strong> The footer under the summary says how well the points cover the meeting,
+for example <em>points at least every 10 minutes</em>, or names a stretch with no point, for example <em>no point between
+00:42:10–00:58:30</em>. With Standard or Detailed, the notes of such a stretch are added under Discussion by topic, marked
+<em>(from the notes)</em>. Small models can still misplace a point, so listen to the parts that matter.</p>
 <h3>In the AI summary tab</h3>
 <table><tr><th>Button</th><th>What it does</th></tr>
 <tr><td>Write summary / Write again</td><td>Writes the summary of the transcript on screen (your edits to the transcript are used). Same as <em>Transcribe &gt; Write AI Summary</em>.</td></tr>
@@ -393,6 +405,27 @@ A model of a new kind, or a summary model of a new chat format, needs a new prog
 listed and keep working until you press <em>Update</em>; models no longer listed stay usable. <em>Use built-in list</em> goes back.</li>
 </ul>
 
+<h2 id="fields">Changing a field</h2>
+<p>A drop-down list, number box, slider or text box in <em>Options</em> and the other windows changes with the mouse wheel only
+after you click it. Then it shows <strong>bold</strong> text and a blue outline, and the wheel changes its value. Over any field you
+have not clicked, the wheel scrolls the page instead, so scrolling through the options never changes a setting by accident.
+Clicking anywhere else, or pressing <kbd>Tab</kbd>, ends it. The keyboard works as before: arrow keys and typing change a field
+that has the keyboard focus. The Transcript tab, Raw output and the AI summary scroll with the wheel as before, with no click.</p>
+
+<h2 id="themes">Low-glare themes</h2>
+<p><em>Options &gt; General &gt; Theme</em> has three low-glare themes beside <em>Follow Windows</em>, <em>Light</em> and
+<em>Dark</em>. They use softer backgrounds and softer text than plain white and black, for long proofreading sessions:</p>
+<ul>
+<li><strong>Warm paper</strong>: a cream page with dark brown-grey text, about 87% of the brightness of white.</li>
+<li><strong>Soft green</strong>: the pale green many people use for long reading, about 77% of the brightness of white.</li>
+<li><strong>Soft dark</strong>: dim grey with warm off-white text, gentler than <em>Dark</em>.</li>
+</ul>
+<p>All text keeps a contrast of at least 4.5:1, and the amber unsure lines, blue <em>Not transcribed</em> lines, speaker markers and
+warnings stay readable and apart, also with red/green colour-vision deficiency. A theme changes only the screen; exports and Word
+files are not affected. The themes are about comfort: eye doctors (the American Academy of Ophthalmology) advise setting the
+screen's brightness and contrast so that they feel comfortable and taking regular breaks; no screen colour protects the eyes. With a
+low-glare theme the program uses Qt's own (Fusion) look, which is a little flatter than the standard Windows look.</p>
+
 <h2 id="privacy">Privacy</h2>
 <ul>
 <li>Audio, transcripts and AI summaries never leave this computer. There is no account, analytics, crash reporting or update server.</li>
@@ -429,9 +462,11 @@ contain names (<a href="#speakers">details</a>).</li>
 <tr><td>Café or conference-floor recording</td><td><a href="#noise">Noise reduction</a> Light; check with <em>Hear It in the Player</em>.</td></tr>
 <tr><td>Quiet speakers are missed</td><td>Keep <em>Normalise volume</em> on; lower <em>Speech threshold</em> to 0.35–0.4.</td></tr>
 <tr><td>Text appears where nobody spoke ("Thank you for watching")</td><td>Keep the invented-text filter on and add the phrase to its list; raise <em>Speech threshold</em> to 0.6.</td></tr>
-<tr><td>One speaker per stereo channel</td><td><em>Stereo to mono</em>: Left or Right to transcribe one person.</td></tr>
+<tr><td>One person per channel (call recorder, interview with two microphones)</td><td><em>Options &gt; Advanced &gt; Channels</em>: <em>Each channel is a speaker</em> labels each person; <em>Left only</em> or <em>Right only</em> transcribes one person.</td></tr>
 <tr><td>Subtitles for a video</td><td>Export SRT; set the subtitle limits; turn on <em>Word timestamps</em> for tighter timing (Whisper).</td></tr>
 <tr><td>Checking the transcript</td><td>Follow playback on, 0.75× speed, <kbd>F8</kbd> through the amber lines, <kbd>F6</kbd> to hear a sentence again.</td></tr>
+<tr><td>Summary of a long meeting (an hour or more)</td><td>Length <em>Standard</em> or <em>Detailed</em>; keep <em>Discussion by topic</em> ticked; read the footer, which names any stretch without a point; click the times to check.</td></tr>
+<tr><td>The window is too bright for long sessions</td><td><em>Options &gt; General &gt; Theme</em>: one of the <a href="#themes">low-glare themes</a>, or <em>Dark</em>; lower the screen's brightness too.</td></tr>
 <tr><td>Minutes: a summary with decisions and action items</td><td>Turn on the <a href="#summary">AI summary</a>; Qwen3-4B-Instruct-2507 or Qwen3.5-4B with 12 GB of memory or more; add names and spellings under <em>Extra instructions</em>; check each point by clicking its time.</td></tr>
 </table></div>
 
@@ -525,16 +560,16 @@ defaults</em> asks first and never deletes models, transcripts, vocabulary sets 
 
 <h2 id="opt-general">Options: General</h2>
 <div class="table-wrap"><table><tr><th>Setting</th><th>Values</th><th>What it does and what to consider</th></tr>
-<tr id="set-general.data_folder"><td>Data folder</td><td>Folder · <strong>data</strong> in the program folder</td><td>Where logs, temporary files and the job journal (for resume after a crash) are kept. <em>Change…</em> offers "Move my data there" or "Start fresh there". Settings themselves always stay in the program's data folder (or in %LOCALAPPDATA% if the program folder is read-only).</td></tr>
+<tr id="set-general.data_folder"><td>Data folder</td><td>Folder · <strong>data</strong> in the program folder</td><td>Where logs, temporary files and the job journal (for resume after a crash) are kept. <em>Change…</em> offers "Move my data there" or "Start fresh there". Settings themselves always stay in the program's data folder (or in %LOCALAPPDATA% if the program folder is read-only). It also holds the voice library (<code>voices.json</code>, the voiceprints you saved) and, while a job runs, the job journal with the transcript text: for confidential recordings keep it on this PC, not on a shared or synced drive.</td></tr>
 <tr id="set-general.output_folder"><td>Default output folder</td><td>Folder · <strong>Documents\SOT Transcripts</strong></td><td>Where transcripts and exports are saved. Choose a folder that is backed up; a synced folder (OneDrive) copies transcripts to the cloud, which you may not want for confidential meetings.</td></tr>
 <tr id="set-general.save_next_to_media"><td>Save next to the media file instead</td><td>Tick · <strong>off</strong></td><td>Saves results in the recording's folder. Handy when each meeting has its own folder; not possible when the recording is on a read-only drive.</td></tr>
-<tr id="set-general.theme"><td>Theme</td><td><strong>Follow Windows</strong> / Light / Dark</td><td>Window colours.</td></tr>
+<tr id="set-general.theme"><td>Theme</td><td><strong>Follow Windows</strong> / Light / Dark / Warm paper (low glare) / Soft green (low glare) / Soft dark (low glare)</td><td>Follow Windows uses the light or dark app mode set in Windows; Light and Dark keep one look. The <a href="#themes">low-glare themes</a> use softer backgrounds and text for long proofreading sessions: Warm paper and Soft green for a light room, Soft dark for a dim one. All text stays readable (4.5:1 or more) in every theme, also with colour-vision deficiency. With a low-glare theme the window uses a slightly flatter look.</td></tr>
 <tr id="set-general.font_size"><td>Font size in the Transcript tab</td><td>9–20 pt · <strong>11</strong></td><td>Larger text is easier to proofread; smaller shows more at once.</td></tr>
 <tr id="set-general.always_on_top"><td>Always on top</td><td>Tick · <strong>off</strong></td><td>Same as <em>Options &gt; Always on Top</em>.</td></tr>
 <tr id="set-general.remember_recent"><td>Remember recent files</td><td>Tick · <strong>on</strong></td><td>Keeps the File &gt; Open Recent list. Turning it off also clears the list (useful on a shared PC).</td></tr>
-<tr id="set-general.open_last"><td>Open the last file at start-up</td><td>Tick · <strong>off</strong></td><td>Reopens the last recording when the program starts.</td></tr>
+<tr id="set-general.open_last"><td>Open the last file at start-up</td><td>Tick · <strong>off</strong></td><td>Reopens the last recording when the program starts. Leave it off on a shared PC: the last recording would open for the next person.</td></tr>
 <tr id="set-general.keep_awake"><td>Keep the PC awake during a job</td><td>Tick · <strong>on</strong></td><td>Prevents sleep during long jobs; on a laptop, keep it plugged in.</td></tr>
-<tr id="set-general.background_priority"><td>Background priority during a job</td><td>Tick · <strong>off</strong></td><td>Runs recognition at a lower priority so other programs stay responsive. The job takes longer while you use the PC.</td></tr>
+<tr id="set-general.background_priority"><td>Background priority during a job</td><td>Tick · <strong>off</strong></td><td>Runs every job (transcription, the transcript check, speaker identification and the AI summary) at below-normal priority, so other programs stay quick; jobs take longer while you use the PC. Set again for every job, so turning it off takes effect at the next one.</td></tr>
 <tr id="set-general.notify"><td>Notify when a job finishes</td><td>Tick · <strong>on</strong></td><td>A Windows notification when the window is minimised or in the background.</td></tr>
 <tr id="set-general.ask_unsaved"><td>Ask before closing with unsaved edits</td><td>Tick · <strong>on</strong></td><td>Asks to save corrections before closing a file or the program. Turn off only if you always save by hand.</td></tr>
 <tr id="set-general.follow_playback"><td>Follow playback</td><td>Tick · <strong>on</strong> (Follow button, Transcribe menu)</td><td>Highlights the sentence being played and scrolls with it. Turn off if you prefer the text to stay still while you read elsewhere.</td></tr>
@@ -544,12 +579,12 @@ defaults</em> asks first and never deletes models, transcripts, vocabulary sets 
 <h2 id="opt-transcription">Options: Transcription</h2>
 <div class="table-wrap"><table><tr><th>Setting</th><th>Values</th><th>What it does and what to consider</th></tr>
 <tr id="set-transcription.language"><td>Language</td><td><strong>Auto-detect</strong> / English / French / Cantonese / Mandarin</td><td>Auto-detect listens to the first speech and picks the language and model. Choose the language when you know it: it saves the check and avoids a wrong guess on recordings that start with another language or noise. For Cantonese mixed with English, choose Cantonese.</td></tr>
-<tr id="set-transcription.model"><td>Model</td><td><strong>Automatic</strong> / any installed model</td><td>Automatic uses the first installed model in the language's row of the Automatic table below. Choose a model to use it for every language it supports.</td></tr>
+<tr id="set-transcription.model"><td>Model</td><td><strong>Automatic</strong> / any installed model</td><td>Automatic uses the first installed model in the language's row of the Automatic table below. Choose a model to use it for every language it supports. See <a href="#models">Models</a> for what each model is good for.</td></tr>
 <tr id="set-transcription.per_language"><td>Automatic model choice</td><td>Three choices per language · <strong>the model list's order</strong></td><td>The order Automatic tries for each language; the first installed one is used. <em>Use model list order</em> goes back to the order in the model list (and follows future model list updates).</td></tr>
 <tr id="set-transcription.speed"><td>Speed (Whisper)</td><td><strong>Fast (beam 1)</strong> / Accurate (beam 5)</td><td>Accurate considers five candidate texts at each step: slightly better names and punctuation, about twice as slow. No effect on other models.</td></tr>
 <tr id="set-transcription.threads"><td>CPU threads</td><td><strong>Auto (all cores)</strong> / 1–16</td><td>Fewer threads leave the PC more responsive but make the job slower. Changing it reloads the model.</td></tr>
-<tr id="set-transcription.script_yue"><td>Cantonese script</td><td><strong>Traditional (Hong Kong)</strong> / Traditional (Taiwan) / Simplified</td><td>Chinese characters for Cantonese transcripts. Replacements written in either script still match.</td></tr>
-<tr id="set-transcription.script_zh"><td>Mandarin script</td><td>Traditional (Hong Kong) / Traditional (Taiwan) / <strong>Simplified</strong></td><td>Chinese characters for Mandarin transcripts.</td></tr>
+<tr id="set-transcription.script_yue"><td>Cantonese script</td><td><strong>Traditional (Hong Kong)</strong> / Traditional (Taiwan) / Simplified</td><td>Chinese characters for Cantonese transcripts. Hong Kong and Taiwan write some characters differently (裏面 / 裡面, 着 / 著); words are not changed (軟件 stays 軟件). Choose what your readers use: Traditional (Hong Kong) for Hong Kong, Traditional (Taiwan) for Taiwan, Simplified for mainland China and Singapore. Replacements written in either script still match.</td></tr>
+<tr id="set-transcription.script_zh"><td>Mandarin script</td><td>Traditional (Hong Kong) / Traditional (Taiwan) / <strong>Simplified</strong></td><td>Chinese characters for Mandarin transcripts. Hong Kong and Taiwan write some characters differently (裏面 / 裡面, 着 / 著); words are not changed. Choose what your readers use: Simplified for mainland China and Singapore, Traditional (Taiwan) for Taiwan, Traditional (Hong Kong) for Hong Kong.</td></tr>
 <tr id="set-transcription.spelling_en"><td>English spelling</td><td><strong>Automatic</strong> / American / British / Canadian / Australian / Hong Kong / As the model writes</td><td>Spelling of English transcripts, their exports and the AI summary. Automatic follows the computer's country or region. Only spelling changes; names and vocabulary terms are kept (<a href="#spelling">details</a>).</td></tr>
 <tr id="set-transcription.download_folder"><td>Model download folder</td><td>Folder · <strong>models</strong> in the program folder</td><td>Where downloaded and copied models go. Models are large (0.1–3 GB each); put them on a drive with space. <em>Change…</em> can move existing models.</td></tr>
 <tr id="set-transcription.locations"><td>Other model locations</td><td>List of folders · <strong>empty</strong></td><td>Folders searched for models that are used where they are (another drive, NAS, USB stick). <em>Refresh</em> searches again; <em>Remove</em> stops using a folder without deleting anything.</td></tr>
@@ -567,7 +602,7 @@ folder; models in other locations are never deleted.</p>
 <div class="table-wrap"><table><tr><th>Setting</th><th>Values</th><th>What it does and what to consider</th></tr>
 <tr id="set-vocabulary.sets"><td>Vocabulary set</td><td>Named sets · <strong>Default</strong>; New, Rename, Duplicate, Delete</td><td>Keep a set per event or client (for example "Annual conference", "Client meetings") so each meeting gets short, relevant hotwords.</td></tr>
 <tr id="set-vocabulary.active"><td>Active set</td><td>Any set · <strong>Default</strong> (also in Transcribe &gt; Vocabulary Set)</td><td>The set used for the next transcriptions.</td></tr>
-<tr id="set-vocabulary.scope"><td>Use this set for</td><td><strong>All languages</strong> / one language</td><td>A set for one language is not used when the recording is in another, so English names do not disturb a Cantonese transcript.</td></tr>
+<tr id="set-vocabulary.scope"><td>Use this set for</td><td><strong>All languages</strong> / English / French / Cantonese / Mandarin</td><td>A set for one language is not used when the recording is in another, so English names do not disturb a Cantonese transcript.</td></tr>
 <tr id="set-vocabulary.hotwords"><td>Hotwords (Whisper)</td><td>One per line · <strong>empty</strong>; counter "n of about 100 words"</td><td>Names, products and jargon Whisper should expect, most important first. About 100 words are used; the rest are listed in Raw output as not used. Too many unusual hotwords can make Whisper insert them where they were not said. <em>Names from documents…</em> and <em>Names from pasted text…</em> fill the list for you. Other models ignore hotwords.</td></tr>
 <tr id="set-vocabulary.replacements"><td>Replacements (all models)</td><td>Heard → Correct, Whole word, Match case · <strong>empty</strong></td><td>Fix spellings after recognition, in list order, for every model (for example "Nova Lyte" → "Novalite"). <em>Whole word</em> stops "Ana" changing inside "Banana"; <em>Match case</em> makes "May" (month) different from "may". Each replacement made is listed in Raw output.</td></tr>
 </table></div>
@@ -577,23 +612,23 @@ replacements applied.</p>
 <h2 id="opt-output">Options: Output</h2>
 <div class="table-wrap"><table><tr><th>Setting</th><th>Values</th><th>What it does and what to consider</th></tr>
 <tr id="set-output.autosave"><td>Auto-save after each job</td><td>Off / Session only / <strong>Session + default exports</strong></td><td>Off: nothing is saved until you save or export (the text is lost if you close without saving). Session only: the .sot.json you can reopen and resume. Session + exports: also the formats ticked below.</td></tr>
-<tr id="set-output.formats"><td>Default export formats</td><td>Ticks for the eight formats · <strong>Text with times, SRT</strong></td><td>Formats written by auto-save and pre-ticked in File &gt; Export. More formats = more files per recording.</td></tr>
+<tr id="set-output.formats"><td>Default export formats</td><td>Ticks for the eight formats · <strong>Text with times, SRT</strong></td><td>Formats written by auto-save and pre-ticked in File &gt; Export. More formats = more files per recording. What each format is for: <a href="#save">Save and export</a>.</td></tr>
 <tr id="set-output.save_to"><td>Save to</td><td><strong>Output folder</strong> / Next to the media file / Ask each time</td><td>Where auto-save writes. Ask each time suits recordings that belong to different projects.</td></tr>
 <tr id="set-output.pattern"><td>File name pattern</td><td>Text with {name} {date} {time} {model} {lang} · <strong>{name}_stt_{model}</strong></td><td>{name} is the recording's name; including {model} lets you keep transcripts from different models side by side; {date}/{time} keep each run separate.</td></tr>
 <tr id="set-output.if_exists"><td>If the file exists</td><td>Ask / <strong>Add a number</strong> / Overwrite</td><td>Add a number keeps every version ("(2)", "(3)"). Overwrite replaces older results without asking. Ask asks for each export (the session file gets a number). A resumed job always updates its own files.</td></tr>
 <tr id="set-output.times"><td>Times in text formats</td><td>None / <strong>Each paragraph</strong> / Each segment</td><td>Each segment shows one line per piece in the Transcript tab and text files (more times, shorter lines); None writes text formats without times (the Transcript tab still shows them).</td></tr>
-<tr id="set-output.time_format"><td>Time format</td><td><strong>hh:mm:ss</strong> / mm:ss / hh:mm:ss.mmm</td><td>How times are written in text formats.</td></tr>
+<tr id="set-output.time_format"><td>Time format</td><td><strong>hh:mm:ss</strong> / mm:ss / hh:mm:ss.mmm</td><td>How times are written in text formats. hh:mm:ss suits any recording. mm:ss is shorter for recordings under an hour; past an hour the minutes keep counting (75:20). hh:mm:ss.mmm adds milliseconds, for matching times in an editing program. Subtitle files always use their own time format.</td></tr>
 <tr id="set-output.para_pause"><td>Paragraphs: pause</td><td>0.5–30 s · <strong>2 s</strong></td><td>A pause this long starts a new paragraph. Shorter = more, shorter paragraphs (often a change of speaker).</td></tr>
 <tr id="set-output.para_chars"><td>Paragraphs: length</td><td>100–5,000 characters · <strong>600</strong></td><td>A paragraph is also ended after this many characters, so long monologues stay readable.</td></tr>
 <tr id="set-output.sub_chars"><td>Subtitle: characters per line</td><td>16–80 · <strong>42</strong></td><td>42 is the usual broadcast limit; use about 16–20 for Chinese.</td></tr>
-<tr id="set-output.sub_lines"><td>Subtitle: lines per cue</td><td>1–3 · <strong>2</strong></td><td>More lines = fewer, larger subtitles.</td></tr>
-<tr id="set-output.sub_max"><td>Subtitle: longest cue</td><td>2–15 s · <strong>7 s</strong></td><td>Longer cues are split.</td></tr>
-<tr id="set-output.sub_min"><td>Subtitle: shortest cue</td><td>0.3–5 s · <strong>1 s</strong></td><td>Very short cues are lengthened so they can be read.</td></tr>
+<tr id="set-output.sub_lines"><td>Subtitle: lines per cue</td><td>1–3 · <strong>2</strong></td><td>More lines = fewer, larger subtitles. Two lines is the usual most; one line hides less of the picture but gives more, shorter cues.</td></tr>
+<tr id="set-output.sub_max"><td>Subtitle: longest cue</td><td>2–15 s · <strong>7 s</strong></td><td>Longer cues are split. Netflix's subtitle style guide allows a subtitle at most 7 seconds on screen, the default; a lower value gives more, shorter cues for fast speech.</td></tr>
+<tr id="set-output.sub_min"><td>Subtitle: shortest cue</td><td>0.3–5 s · <strong>1 s</strong></td><td>Very short cues are lengthened so they can be read. Netflix's subtitle style guide asks for at least five-sixths of a second; the default of 1 s gives viewers time to read a short cue.</td></tr>
 <tr id="set-output.encoding"><td>Text encoding</td><td><strong>UTF-8</strong> / UTF-8 with BOM</td><td>For .txt files. Choose "with BOM" if an old program shows Chinese or accents wrongly. CSV always has a BOM so Excel shows Chinese.</td></tr>
 <tr id="set-output.stats_header"><td>Statistics header in TXT and DOCX</td><td>Tick · <strong>off</strong></td><td>Adds the statistics line (time, speed, model) to the header of text, Markdown and Word files.</td></tr>
 <tr id="set-output.page_size"><td>Page size (DOCX)</td><td><strong>Letter</strong> / A4</td><td>Letter for North America, A4 for Hong Kong, Europe and most other places.</td></tr>
 <tr id="set-output.remove_fillers"><td>Remove filler words</td><td>Tick · <strong>off</strong></td><td>Removes "um", "uh" and similar from the text. Makes minutes easier to read, but the text no longer matches the speech word for word.</td></tr>
-<tr id="set-output.filler_list"><td>Filler words</td><td>Comma-separated · <strong>um, uh, erm, 嗯, 呃</strong></td><td>The words removed when the option above is on.</td></tr>
+<tr id="set-output.filler_list"><td>Filler words</td><td>Comma-separated · <strong>um, uh, erm, 嗯, 呃</strong></td><td>The words removed when the option above is on. English words are removed only as whole words ("um" but not "umbrella"), with a comma or full stop after them; a Chinese character is removed wherever it appears, so list only characters that are never part of a word.</td></tr>
 </table></div>
 
 <h2 id="opt-advanced">Options: Advanced</h2>
@@ -631,8 +666,8 @@ found anyway: Raw output marks that text <code>(stretch without detected speech)
 <h3>Audio</h3>
 <div class="table-wrap"><table><tr><th>Setting</th><th>Values</th><th>What it does and what to consider</th></tr>
 <tr id="set-advanced.normalise"><td>Normalise volume</td><td>Tick · <strong>on</strong></td><td>Raises quiet recordings so speech sits near the target level. Loud recordings are left alone. Keep on: quiet recordings otherwise lose many words.</td></tr>
-<tr id="set-advanced.target_dbfs"><td>Target level</td><td>−40 to −10 dBFS · <strong>−23</strong></td><td>Speech level aimed for.</td></tr>
-<tr id="set-advanced.max_gain_db"><td>Largest boost</td><td>0–50 dB · <strong>35</strong></td><td>Limit of the boost, so a recording of near silence is not turned into loud hiss.</td></tr>
+<tr id="set-advanced.target_dbfs"><td>Target level</td><td>−40 to −10 dBFS · <strong>−23</strong></td><td>Speech level aimed for. A higher value (for example −18) raises quiet recordings more, and their background noise with them; a lower value raises them less. The default works for most recordings: change it only if quiet speakers are still missed with Normalise volume on.</td></tr>
+<tr id="set-advanced.max_gain_db"><td>Largest boost</td><td>0–50 dB · <strong>35</strong></td><td>Limit of the boost, so a recording of near silence is not turned into loud hiss. Raise it for very quiet recordings (a distant microphone) if quiet speakers are still missed; lower it if a near-silent recording comes out as loud hiss.</td></tr>
 <tr id="set-advanced.stereo"><td>Channels</td><td><strong>Average all channels</strong> / Left only / Right only / Each channel is a speaker</td><td>Average mixes the channels into one. Left or Right transcribes one channel only. <em>Each channel is a speaker</em> transcribes every channel on its own and labels its text Speaker 1, Speaker 2: for call recorders and interviews with one microphone per person (<a href="#channels">details</a>). About twice as long for two channels.</td></tr>
 <tr id="set-advanced.dedupe_channels"><td>Spot duplicate channels</td><td>Tick · <strong>on</strong></td><td>Before splitting, compares a few seconds of each channel; channels that carry the same audio (any level, also upside down) are transcribed once. With Average, an upside-down copy would cancel the other out, so one channel is used instead. Costs about a second.</td></tr>
 <tr id="set-advanced.noise_reduction"><td>Noise reduction</td><td><strong>Off</strong> / Light / Strong</td><td>Removes rumble and steady background noise before recognition with FFmpeg's filters (highpass + afftdn). Helps noisy recordings; can lose quiet words in clean ones. See <a href="#noise">Noisy recordings</a>.</td></tr>
@@ -653,8 +688,8 @@ found anyway: Raw output marks that text <code>(stretch without detected speech)
 <h3>Performance</h3>
 <div class="table-wrap"><table><tr><th>Setting</th><th>Values</th><th>What it does and what to consider</th></tr>
 <tr id="set-advanced.compute_type"><td>Compute type (Whisper)</td><td><strong>int8</strong> / int8 + float32 / float32</td><td>int8 is fastest and smallest with nearly the same accuracy. float32 uses about twice the memory and is slower; use int8 + float32 or float32 only if int8 gives errors on an old CPU. Reloads the model.</td></tr>
+<tr><td>Process priority</td><td>In <a href="#set-general.background_priority">General &gt; Background priority during a job</a></td><td>One setting for every job since 2.4.2 (it was also here, as <em>Process priority during a job</em>).</td></tr>
 <tr id="set-advanced.keep_loaded"><td>Keep the model loaded between files</td><td>Tick · <strong>on</strong></td><td>The next file starts at once instead of loading the model again (tens of seconds for large models). Turn off to free memory (up to 3 GB) between jobs.</td></tr>
-<tr id="set-advanced.priority"><td>Process priority during a job</td><td><strong>Normal</strong> / Below normal</td><td>Below normal keeps the PC responsive while you work; the job takes longer. Same effect as General &gt; Background priority.</td></tr>
 </table></div>
 <h3>Network</h3>
 <div class="table-wrap"><table><tr><th>Setting</th><th>Values</th><th>What it does and what to consider</th></tr>
@@ -684,15 +719,16 @@ models, and importing it here or there does the same. While Offline Mode is on, 
 <tr id="set-summary.enabled"><td>Use AI summary</td><td>Tick · <strong>off</strong></td><td>On: the AI summary tab appears and summaries are written. Off: no summary and no tab; transcription works the same either way. Also <em>Options &gt; Use AI Summary</em>.</td></tr>
 <tr id="set-summary.auto"><td>Write the summary automatically</td><td>Tick · <strong>on</strong></td><td>On: the summary starts as soon as a transcript is complete (in a queue, the next file starts after the summary). Off: press <em>Write summary</em> (<kbd>Ctrl+M</kbd>) when you want one.</td></tr>
 <tr id="set-summary.save_file"><td>Save the summary with the transcript</td><td>Tick · <strong>on</strong></td><td>With auto-save on, writes <code>{name}_summary.md</code> next to the transcript. The summary is kept in the session file either way.</td></tr>
-<tr id="set-summary.model"><td>Model</td><td><strong>Automatic</strong> · an installed model</td><td>Automatic: Qwen3-4B-Instruct-2507 with 12 GB of memory or more, otherwise Qwen3-1.7B; when that one is not installed, the next installed model. Larger models write better summaries and are slower.</td></tr>
+<tr id="set-summary.model"><td>Model</td><td><strong>Automatic</strong> · an installed model</td><td>Automatic: Qwen3-4B-Instruct-2507 with 12 GB of memory or more, otherwise Qwen3-1.7B; when that one is not installed, the next installed model. Larger models write better summaries and are slower. See <a href="#summary">AI summary</a> for each model's size and speed; for meetings of an hour or more, a 4B model (12 GB of memory or more) gives fuller summaries.</td></tr>
 <tr id="set-summary.language"><td>Summary language</td><td><strong>Same as the transcript</strong> / English / French / Traditional Chinese / Simplified Chinese</td><td>Same as the transcript: English and French stay so; Cantonese and Mandarin are summarised in written Chinese, in the script chosen for them in Options &gt; Transcription. Choose a language to summarise, for example, a French meeting in English.</td></tr>
-<tr id="set-summary.length"><td>Length</td><td>Brief / <strong>Standard</strong> / Detailed</td><td>Brief: 2–3 sentences and up to 5 points per section. Standard: a paragraph and up to 8. Detailed: two paragraphs and up to 15 points. Longer takes longer to write.</td></tr>
+<tr id="set-summary.length"><td>Length</td><td>Brief / <strong>Standard</strong> / Detailed</td><td>The number of key points grows with the recording: Brief about one per 20 minutes (5 to 10), Standard one per 6 minutes (8 to 30), Detailed one per 3 minutes (15 to 60); a 2-hour meeting gets about 6, 20 or 40. Decisions, action items and open questions list every one found. Brief suits a quick e-mail update, Standard most minutes, Detailed a full record of a long meeting; longer takes longer to write. Also sets the footer's check: a stretch of more than 20, 10 or 5 minutes without a point is named.</td></tr>
 <tr id="set-summary.sections"><td>Sections</td><td>Summary paragraph, Key points, Decisions, Action items, Open questions · <strong>all</strong></td><td>Untick the sections you do not need; at least one must stay ticked.</td></tr>
+<tr id="set-summary.topics"><td>Discussion by topic, for recordings of 30 minutes or more</td><td>Tick · <strong>on</strong></td><td>Adds every topic of the meeting in time order, with its time and what was said about it, like minutes, after the other sections. Recordings of 30 minutes or more are read in parts of about 15 minutes, and this section is put together from each part's notes, so nothing a part found is left out. Untick it for a shorter summary; shorter recordings never have it.</td></tr>
 <tr id="set-summary.times"><td>Add the time of each point</td><td>Tick · <strong>on</strong></td><td>Each point ends with the time it was discussed, for example <code>[00:12:40]</code>; click it in the tab to hear that part. Small models sometimes leave a time out.</td></tr>
 <tr id="set-summary.instructions"><td>Extra instructions</td><td>Text · <strong>empty</strong></td><td>Added to the request to the model, for example correct spellings of names and companies, "Use British spelling", or "List action items with their due dates first". Keep it short.</td></tr>
 <tr id="set-summary.temperature"><td>Temperature</td><td>0.0–1.5 · <strong>0.3</strong></td><td>How freely the model words the summary. 0.0–0.3 sticks closely to the transcript; higher values read more naturally but add more things that were not said.</td></tr>
-<tr id="set-summary.context"><td>Context size</td><td><strong>Automatic</strong> / 4,096 / 8,192 / 16,384 / 32,768 tokens</td><td>How much of the transcript the model reads at once. Automatic: 8,192 tokens below 12 GB of memory (about 40 minutes of English speech), otherwise 16,384 (about 80 minutes). Longer meetings are read in parts. A larger context needs more memory and is slower to start.</td></tr>
-<tr id="set-summary.max_tokens"><td>Longest summary</td><td><strong>Follow Length</strong> · 128–4,096 tokens</td><td>The most the model may write (a token is about three quarters of an English word or one Chinese character). Raise it if a detailed summary stops short.</td></tr>
+<tr id="set-summary.context"><td>Context size</td><td><strong>Automatic</strong> / 4,096 / 8,192 / 16,384 / 32,768 tokens</td><td>How much text the model reads at once. Automatic: 8,192 tokens below 12 GB of memory, otherwise 16,384. Recordings of 30 minutes or more are read in parts of about 15 minutes whatever the size; a larger context lets a long part, the notes and your extra instructions fit in one request. A larger context needs more memory (with Gemma 4 E4B, 32,768 needs about 0.3 GB more than 16,384) and is slower to start.</td></tr>
+<tr id="set-summary.max_tokens"><td>Longest summary</td><td><strong>Follow Length</strong> · 128–8,192 tokens</td><td>The most the model may write (a token is about three quarters of an English word or one Chinese character). Follow Length sizes it from the Length and the recording's length. A value you set also raises the number of key points asked for, up to 60. Raise it if the status line says the summary was cut at its limit.</td></tr>
 <tr id="set-summary.threads"><td>CPU threads</td><td><strong>Auto (all cores)</strong> · 1–32</td><td>Fewer threads leave more of the processor for other work but make the summary slower.</td></tr>
 <tr id="set-summary.keep_loaded"><td>Keep the model loaded between summaries</td><td>Tick · <strong>off</strong></td><td>On: saves the loading time when you summarise many files; the model's memory stays in use until you close the program.</td></tr>
 <tr id="set-summary.background"><td>Background priority while summarising</td><td>Tick · <strong>off</strong></td><td>On: other programs stay quick; the summary takes longer. <em>Background priority during a job</em> in General has the same effect.</td></tr>
@@ -708,14 +744,14 @@ pauses and deletes the models at once; the settings apply when you press <em>OK<
 <tr id="set-speakers.auto"><td>Identify speakers automatically when a transcript is complete</td><td>Tick · <strong>off</strong></td><td>On: every complete transcript (also in a queue) gets its speakers, then the AI summary is written. Speakers whose voices are in the library get their names; you name the others. Off: use <em>Transcribe &gt; Identify Speakers</em> when you want it.</td></tr>
 <tr id="set-speakers.count"><td>Number of speakers</td><td><strong>Automatic</strong> · 2–10</td><td>How many people usually speak, everyone included. A known number gives better results; Automatic decides from the voices (see the next setting). You can change it each time in the Identify Speakers window.</td></tr>
 <tr id="set-speakers.threshold"><td>Telling voices apart</td><td>0.30–0.90 · <strong>0.50</strong></td><td>Used when the number is Automatic: how different two voices must be to count as two people. Higher finds fewer speakers (two similar voices may be joined); lower finds more (one person may be split). Merge in the Speakers panel fixes a split.</td></tr>
-<tr id="set-speakers.channels"><td>Two-channel recordings</td><td><strong>Use the recorder's channel tag</strong> / Always: left = me, right = others / Never</td><td>A stereo file with your microphone left and the computer audio right is labelled by which side is louder. With the default, files from Voice Recorder Pro's <em>Separate</em> setting are recognised by their tag; choose <em>Always</em> for such files from another recorder. Mono files are never split.</td></tr>
+<tr id="set-speakers.channels"><td>Two-channel recordings</td><td><strong>Use the recorder's channel tag</strong> (Voice Recorder Pro: Separate) / Always: left = me (microphone), right = others (computer audio) / Never: treat both channels as one</td><td>A stereo file with your microphone left and the computer audio right is labelled by which side is louder. With the default, files from Voice Recorder Pro's <em>Separate</em> setting are recognised by their tag; choose <em>Always</em> for such files from another recorder. <em>Never</em> treats the two channels as one recording, for example a stereo microphone in a room where both channels hear everyone. Mono files are never split.</td></tr>
 <tr id="set-speakers.left_name"><td>Name for the left channel</td><td>Text · <strong>Me</strong></td><td>The name given to the left channel (your microphone) of a two-channel recording, for example your own name.</td></tr>
 <tr id="set-speakers.threads"><td>CPU threads</td><td><strong>Auto (all cores)</strong> · 1–32</td><td>Fewer threads leave more of the processor for other work but make identification slower.</td></tr>
 <tr id="set-speakers.use_library"><td>Name speakers whose voices are in my voice library</td><td>Tick · <strong>on</strong></td><td>Each speaker's voice is compared with the people you saved (made with the same voice model). A name is given only when one person is clearly closest.</td></tr>
 <tr id="set-speakers.strictness"><td>Matching</td><td><strong>Normal</strong> / Strict</td><td>How alike a voice must be to a saved person to give that name. Strict gives fewer names and fewer wrong ones; use it when several saved people sound alike.</td></tr>
 <tr id="set-speakers.min_save_s"><td>Speech needed to save a voice</td><td>10–600 s · <strong>30 s</strong></td><td>A voice can be saved only when the person spoke at least this long in the recording. Short samples match poorly later.</td></tr>
 <tr id="set-speakers.in_exports"><td>Show speaker names in exports and give them to the AI summary</td><td>Tick · <strong>on</strong></td><td>Off: exports and the AI summary leave the names out; the transcript on screen keeps them.</td></tr>
-<tr id="set-speakers.label_style"><td>Label style</td><td><strong>Name: text</strong> / [Name] text</td><td>How the speaker is written before each paragraph, on screen and in text, Word and Markdown exports.</td></tr>
+<tr id="set-speakers.label_style"><td>Label style</td><td><strong>Name: text</strong> / [Name] text</td><td>How the speaker is written before each paragraph, on screen and in text, Word and Markdown exports. Both carry the same name; choose the style your minutes or subtitles use.</td></tr>
 <tr id="set-speakers.show_panel"><td>Show the Speakers panel beside the transcript</td><td>Tick · <strong>on</strong></td><td>Off hides the panel; names can still be changed with Edit &gt; Rename Speaker. Also <em>Options &gt; Show Speakers Panel</em>.</td></tr>
 <tr id="set-speakers.voice_model"><td>Voice model</td><td><strong>Automatic</strong> · an installed voice model</td><td>Automatic: the recommended model (3D-Speaker CAM++, English and Chinese). The English-only CAM++ model is an alternative for English meetings. Voices in the library are matched only with the model that made them, so changing the model means saving people again.</td></tr>
 </table></div>
@@ -794,6 +830,8 @@ transcripts stay in <code>Documents/SOT Transcripts</code>.</li>
 <tr><td>AI summary: "The summary process ended unexpectedly"</td><td>Usually not enough memory. Choose a smaller model (Qwen3-1.7B or Qwen3.5-2B) or a smaller <em>Context size</em>, and close other programs. On a Mac, also try unticking <em>Use the graphics chip (Mac)</em> in Options &gt; AI Summary.</td></tr>
 <tr><td>AI summary: "The AI summary libraries are missing"</td><td>Files in the <code>llamacpp</code> folder were not unzipped, often because antivirus blocked one. Unzip again and run <code>verify-files.bat</code> (on a Mac: <code>verify-files.command</code>); Windows Security &gt; Protection history shows any file it blocked.</td></tr>
 <tr><td>AI summary: wrong decision, task or name</td><td>Click the point's time to hear it, correct it with <em>Edit</em>; add names under <em>Extra instructions</em>; try a 4B model; keep Temperature at 0.3 or lower.</td></tr>
+<tr><td>AI summary of a long meeting leaves points out</td><td>Read the footer: it names any stretch of the meeting without a point. Choose Length <em>Detailed</em>, keep <em>Discussion by topic</em> ticked, and use a 4B model if your PC has 12 GB of memory or more.</td></tr>
+<tr><td>A setting did not change when I scrolled over it</td><td>Click the field first; then the mouse wheel changes it (<a href="#fields">Changing a field</a>). The keyboard works without a click.</td></tr>
 <tr><td>AI summary in the wrong language</td><td>Set <em>Summary language</em> in Options &gt; AI Summary instead of <em>Same as the transcript</em>.</td></tr>
 </table></div>
 <p>For support, use <em>Options &gt; Advanced &gt; Copy diagnostic summary</em>; it holds no transcript text.</p>

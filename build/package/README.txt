@@ -1,4 +1,4 @@
-Secure Offline Transcriber 2.4.1 - portable edition for Windows 10 and 11 (64-bit)
+Secure Offline Transcriber 2.4.2 - portable edition for Windows 10 and 11 (64-bit)
 ================================================================================
 
 Offline speech-to-text: time-stamped transcripts from recorded audio and video files
@@ -8,6 +8,32 @@ is downloaded. Optional AI summary of each transcript and speaker identification
 also done on this PC.
 
 Free for personal use. Use at work needs a commercial licence (see LICENCE below).
+
+WHAT'S NEW IN 2.4.2
+-------------------
+- AI summary of long meetings: the number of key points now grows with the recording
+  (Standard: about one per 6 minutes, so about 20 for a 2-hour meeting; Brief about one
+  per 20 minutes; Detailed about one per 3 minutes). Decisions, action items and open
+  questions list every one found. Recordings of 30 minutes or more are read in parts of
+  about 15 minutes; every decision, action item and open question from every part is
+  kept, said-twice ones merged, and a new section "Discussion by topic" lists every topic
+  in time order, like minutes (Options > AI Summary, on by default). The footer says how
+  well the points cover the meeting, or names a stretch with no point.
+- "Longest summary" now also raises the number of key points, up to 8,192 tokens.
+- Low-glare themes: Options > General > Theme has Warm paper, Soft green and Soft dark,
+  with softer backgrounds and text for long proofreading sessions. All text stays
+  readable (4.5:1 or more), also with red/green colour-vision deficiency.
+- Changing a field: a drop-down list, number box or slider changes with the mouse wheel
+  only after you click it, so scrolling through Options never changes a setting by
+  accident. The keyboard works as before.
+- One background-priority setting (Options > General > Background priority during a
+  job) for every job, speaker identification included. Advanced > Process priority is
+  gone; a "Below normal" set there is carried over.
+- The help explains every choice of every setting and when to pick it.
+- Fixed: turning background priority off took effect only after a restart; the format
+  ticks in Options > Output and File > Export showed "()" instead of the file type; in a
+  queue with the automatic AI summary, the status line was not updated when the summary
+  started.
 
 WHAT'S NEW IN 2.4.1
 -------------------

@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, 
                                QTableWidget, QTableWidgetItem, QTextEdit, QVBoxLayout, QHeaderView)
 
 from .. import APP_NAME, COPYRIGHT_YEAR, PUBLISHER, VERSION, WEBSITE, media, paths
-from ..exporters import FORMATS
+from ..exporters import FORMATS, format_ext
 from ..system import build_date
 
 SHORTCUTS = [
@@ -320,7 +320,7 @@ class ExportDialog(QDialog):
         self.checks = {}
         chosen = settings.get("output.formats")
         for i, (k, (label, ext)) in enumerate(FORMATS.items()):
-            cb = QCheckBox(f"{label} ({os.path.splitext(ext)[1]})")
+            cb = QCheckBox(f"{label} ({format_ext(ext)})")
             cb.setChecked(k in chosen)
             self.checks[k] = cb
             grid.addWidget(cb, i // 2, i % 2)

@@ -16,13 +16,15 @@ from PySide6.QtGui import (QColor, QFont, QPalette, QTextBlockFormat, QTextBlock
                            QTextCursor, QTextFormat)
 from PySide6.QtWidgets import QTextEdit
 
+from .. import themes
 from .. import transcript_check as tc
 from ..exporters import fmt_time
 
 PREFIX = re.compile(r"^\s*\[\d{1,2}:\d{2}(?::\d{2})?(?:\.\d+)?\]\s*")
-AMBER = (255, 196, 61, 70)       # lines Whisper was unsure of
-GAP_TINT = (70, 130, 230, 56)    # 2.3.2: "Not transcribed" lines (blue: stays apart from amber with colour weakness)
-LINK_LIGHT, LINK_DARK = "#0b4f9c", "#8cc4ff"  # links on the gap line (contrast checked in tests)
+# The shared light and dark values (sot.themes); a low-glare theme may use its own (2.4.2)
+AMBER = themes.LIGHT["amber"]    # lines Whisper was unsure of
+GAP_TINT = themes.LIGHT["gap"]   # 2.3.2: "Not transcribed" lines (blue: stays apart from amber with colour weakness)
+LINK_LIGHT, LINK_DARK = themes.LIGHT["link"], themes.DARK["link"]  # links on the gap line (contrast checked in tests)
 LS = "\u2028"                    # line break inside a paragraph (the suggestion under a gap line)
 USE, DISMISS = "Use\u00a0this\u00a0text", "Dismiss"  # no line break inside the link
 
@@ -188,6 +190,39 @@ class TranscriptEdit(QTextEdit):
         self._insert_speaker(cur, spk, unsure)
         self._cache = None
 
+    def recolour(self):
+        """After a theme change (2.4.2): the amber and blue line tints, the links and the speaker markers in the new
+        theme's colours. Clears Undo, like refresh_labels."""
+        modified = self.document().isModified()
+        c = themes.colours(self._dark())
+        self.document().setUndoRedoEnabled(False)
+        cur = QTextCursor(self.document())
+        block = self.document().begin()
+        while block.isValid():
+            d = block.userData()
+            if isinstance(d, BlockData) and d.flag in ("gap", "check"):
+                bf = block.blockFormat()
+                bf.setBackground(QColor(*c["gap" if d.flag == "gap" else "amber"]))
+                cur.setPosition(block.position())
+                cur.setBlockFormat(bf)
+            it, first = block.begin(), True
+            while not it.atEnd():
+                frag = it.fragment()
+                if frag.isValid() and frag.charFormat().isAnchor() and not frag.charFormat().anchorHref().startswith("s:"):
+                    f = QTextCharFormat()
+                    f.setForeground(self.accent() if first else QColor(c["link"]))
+                    cur.setPosition(frag.position())
+                    cur.setPosition(frag.position() + frag.length(), QTextCursor.KeepAnchor)
+                    cur.mergeCharFormat(f)
+                first = False
+                it += 1
+            block = block.next()
+        self.document().setUndoRedoEnabled(True)
+        self.document().setModified(modified)
+        self._cache = None
+        if self.speaker_order:
+            self.refresh_labels()
+
     def refresh_labels(self):
         """Redraw every speaker label (after a rename, merge or theme change). Clears Undo."""
         modified = self.document().isModified()
@@ -216,7 +251,7 @@ class TranscriptEdit(QTextEdit):
         f = QTextCharFormat()
         f.setAnchor(True)
         f.setAnchorHref(href)
-        f.setForeground(QColor(LINK_DARK if self._dark() else LINK_LIGHT))
+        f.setForeground(QColor(themes.colour("link", self._dark())))
         f.setFontUnderline(True)
         f.setToolTip(tip)
         return f
@@ -224,7 +259,7 @@ class TranscriptEdit(QTextEdit):
     def _gap_format(self):
         bf = QTextBlockFormat()
         bf.setBottomMargin(6)
-        bf.setBackground(QColor(*GAP_TINT))
+        bf.setBackground(QColor(*themes.colour("gap", self._dark())))
         return bf
 
     def _insert_gap_body(self, cur, gap, with_suggestion=True):
@@ -253,7 +288,7 @@ class TranscriptEdit(QTextEdit):
         self._hl = None
         self.setExtraSelections([])
         cur = self.textCursor()
-        amber = QColor(*AMBER)
+        amber = QColor(*themes.colour("amber", self._dark()))
         for i, b in enumerate(blocks):
             if i:
                 cur.insertBlock()

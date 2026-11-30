@@ -2,7 +2,7 @@
 
 APP_NAME = "Secure Offline Transcriber"
 APP_ID = "SecureOfflineTranscriber"
-VERSION = "2.4.1"
+VERSION = "2.4.2"
 MAC_VERSION = "2.3.1"  # the macOS edition is frozen at 2.3.1 by the owner (27 Nov 2026) until further notice
 MAC_FROZEN = True      # build/build_mac.py stops while this is True
 PUBLISHER = "Neo Time Consulting"
